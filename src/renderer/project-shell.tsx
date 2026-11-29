@@ -127,6 +127,7 @@ import {
   answerPluginPanelCapture,
   answerPluginPageTool,
   runDraftPageCommand,
+  fetchPreviewSketch,
 } from "./api.js";
 import { AgentAccountMenu } from "./agent-account-menu.js";
 import { PluginLogDialog } from "./plugin-log.js";
@@ -413,6 +414,10 @@ export function ProjectShell({
   const [pickingClient, setPickingClient] = useState<string>();
   const pickingRef = useRef(pickingClient);
   pickingRef.current = pickingClient;
+  // The preview page whose game is frozen for drawing on.
+  const [sketchingClient, setSketchingClient] = useState<string>();
+  const sketchingRef = useRef(sketchingClient);
+  sketchingRef.current = sketchingClient;
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [playSlot, setPlaySlot] = useState<HTMLSpanElement | null>(null);
   // The project's settings, on this tab while they are open. A game shows its own tab through the slot.
@@ -628,6 +633,20 @@ export function ProjectShell({
             // A message carries at most 12 contexts, so the oldest picks give way.
             setPreviewPicks((current) => current.some((item) => item.key === key) ? current : [...current, { key, context: previewElementContext(pick) }].slice(-MAX_PREVIEW_PICKS));
             revealPanel("chat");
+          }
+        }
+        if (event.type === "preview.sketched") {
+          // Like a pick, only the sketch this window asked for.
+          const asked = sketchingRef.current === event.data.client;
+          setSketchingClient((current) => current === event.data.client ? undefined : current);
+          const sketch = event.data.sketch;
+          if (sketch && asked) {
+            void fetchPreviewSketch(projectId, sketch).then((file) => {
+              if (disposed) return;
+              const draft = composerDrafts.get({ projectId, conversationId: selectedConversationId });
+              draft.update({ attachments: appendAttachments(draft.getSnapshot().attachments, attachmentFiles([file])), focusRequestId: crypto.randomUUID() });
+              revealPanel("chat");
+            }).catch((error: unknown) => { if (!disposed) dispatch({ type: "notice", message: errorMessage(error) }); });
           }
         }
         // A restored conversation lost its later messages. Undo is marked by
@@ -2038,6 +2057,8 @@ export function ProjectShell({
           onQuoteDocument={quoteDocument}
           pickingClient={pickingClient}
           onPickingChange={setPickingClient}
+          sketchingClient={sketchingClient}
+          onSketchingChange={setSketchingClient}
           previewDevices={plugins.previewDevices}
           settingsSlot={settingsSlot}
           onOpenSettings={() => setSettingsTab("workspace")}

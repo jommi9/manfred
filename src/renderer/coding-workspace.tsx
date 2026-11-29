@@ -45,7 +45,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffec
 import { createPortal } from "react-dom";
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { isBuiltinPreviewViewport, PREVIEW_VIEWPORTS } from "../shared/contracts.js";
-import type { PreviewViewport, ProjectFileOpenMode, ProjectState, WorkspaceFile, WorkspaceFileContent } from "../shared/contracts.js";
+import type { PreviewSketchState, PreviewViewport, ProjectFileOpenMode, ProjectState, WorkspaceFile, WorkspaceFileContent } from "../shared/contracts.js";
 import type { GameRename } from "../shared/publish-v1.js";
 import type { ProjectInputMap, ProjectPreviewDevice, ProjectPreviewFilter } from "../shared/plugins.js";
 import { colorMatrixValues, type PreviewColorFilter } from "../shared/preview-filter.js";
@@ -55,7 +55,7 @@ import { buildsWebPreview, projectEngaged, supportsWebPreview } from "../shared/
 import { isProjectDataPath, isProjectMediaPath } from "../shared/project-layout.js";
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { GameTuningPanel } from "./game-tuning-panel.js";
-import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewSketching, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
 import { captureElementImage } from "./page-capture.js";
 import { AssetThumbnail, WorkspaceAssetDialog, assetSortDetail, fileExtension, fileName, filterAssets, hasMediaType, libraryAssetOriginLabel, mediaTypeLabel, type BrowsableAsset, type MediaFilter, type ProjectAssetFilters } from "./asset-browser.js";
 import { sortAssets, type AssetSort } from "./asset-sort.js";
@@ -126,6 +126,9 @@ interface CodingWorkspaceProps {
   /** The preview page that is picking an element for the next message. */
   pickingClient?: string;
   onPickingChange?: (client: string | undefined) => void;
+  /** The preview page whose game is frozen for drawing on, until the drawing is attached or put away. */
+  sketchingClient?: string;
+  onSketchingChange?: (client: string | undefined) => void;
   /** The preview devices the project's plugins add. */
   previewDevices?: readonly ProjectPreviewDevice[];
   /** The colour filters the project's plugins add. */
@@ -180,6 +183,8 @@ export function CodingWorkspace({
   onQuoteDocument,
   pickingClient,
   onPickingChange,
+  sketchingClient,
+  onSketchingChange,
   previewDevices = NO_DEVICES,
   previewFilters = NO_FILTERS,
   inputMaps = NO_INPUT_MAPS,
@@ -393,6 +398,37 @@ export function CodingWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [picking]);
 
+  const sketching = sketchingClient !== undefined && sketchingClient === gameClient;
+  // Finishing waits for the page's `preview.sketched`, which ends sketching with or without a picture.
+  async function setSketching(state: PreviewSketchState): Promise<void> {
+    if (!project) return;
+    if (state === "drawing") {
+      if (picking) void setPicking(false);
+      onSketchingChange?.(gameClient);
+    }
+    if (state === "off") onSketchingChange?.(undefined);
+    try { await setPreviewSketching(project.id, gameClient, state); }
+    catch { if (state !== "off") onSketchingChange?.(undefined); }
+  }
+  // Sketching ends, and the game goes on, when the page it was in goes away.
+  useEffect(() => {
+    if (sketchingClient !== undefined && (sketchingClient !== gameClient || preview?.status !== "ready" || !shows("preview") || player.open)) {
+      if (project) void setPreviewSketching(project.id, sketchingClient, "off").catch(() => undefined);
+      onSketchingChange?.(undefined);
+    }
+  }, [sketchingClient, gameClient, preview?.status, shows("preview"), player.open]);
+  useEffect(() => {
+    if (!sketching) return;
+    // The page takes these keys while it has focus; these are for when the editor has it.
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
+      if (event.key === "Escape") void setSketching("off");
+      else if (event.key === "Enter" && !typing) { event.preventDefault(); void setSketching("finish"); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sketching]);
+
   const canPlay = !player.open && (!project || preview?.status === "waiting" || preview?.status === "starting");
   // Only the icon in the title bar, which Windows shares with its window buttons; the label names it.
   const playButton = supportsPreview ? <IconButton
@@ -432,6 +468,7 @@ export function CodingWorkspace({
           agentPlaytestWatchPending={agentPlaytestWatchPending}
           picking={picking}
           pickDisabled={!project || preview?.status !== "ready" || player.open}
+          sketching={sketching}
           tuningOpen={tuningOpen}
           onToggleTuning={buildsWebPreview(project) ? undefined : () => setTuningOpen((open) => !open)}
           recordItem={recordItem}
@@ -440,7 +477,8 @@ export function CodingWorkspace({
           onNavigate={navigatePreview}
           onRefresh={refreshPreview}
           onRestart={() => onRestart()}
-          onTogglePicking={() => void setPicking(!picking)}
+          onTogglePicking={() => { if (sketching) void setSketching("off"); void setPicking(!picking); }}
+          onToggleSketching={() => void setSketching(sketching ? "finish" : "drawing")}
           onToggleAgentPlaytestWatch={() => void toggleAgentPlaytestWatch()}
           onViewportChange={setViewport}
         />
@@ -460,6 +498,7 @@ export function CodingWorkspace({
             />
             </ErrorBoundary>
             {picking ? <span className="preview-pick-hint" role="status">{t("workspace.pickHint")}</span> : null}
+            {sketching ? <span className="preview-pick-hint" role="status">{t("workspace.sketchHint")}</span> : null}
             {tuningOpen && project && !buildsWebPreview(project) ? <GameTuningPanel projectId={project.id} previewReady={preview?.status === "ready"} announced={gameTuning} revision={workspaceRevision} onAskAgent={onAskAgent} onClose={() => setTuningOpen(false)} /> : null}
           </div>
         ) : null}
@@ -570,6 +609,7 @@ function PreviewControls({
   agentPlaytestWatchPending,
   picking,
   pickDisabled,
+  sketching,
   tuningOpen,
   onToggleTuning,
   recordItem,
@@ -579,6 +619,7 @@ function PreviewControls({
   onRefresh,
   onRestart,
   onTogglePicking,
+  onToggleSketching,
   onToggleAgentPlaytestWatch,
   onViewportChange,
 }: {
@@ -598,6 +639,8 @@ function PreviewControls({
   agentPlaytestWatchPending: boolean;
   picking: boolean;
   pickDisabled: boolean;
+  /** The game is frozen for drawing on; pick's conditions also hold for sketching. */
+  sketching: boolean;
   tuningOpen: boolean;
   /** Absent when this game can't be tuned. */
   onToggleTuning?: () => void;
@@ -609,6 +652,8 @@ function PreviewControls({
   onRefresh: () => void;
   onRestart: () => void;
   onTogglePicking: () => void;
+  /** Freezes the game for drawing on, or attaches the drawing. */
+  onToggleSketching: () => void;
   onToggleAgentPlaytestWatch: () => void;
   onViewportChange: (viewport: PreviewViewport) => void;
 }) {
@@ -619,6 +664,10 @@ function PreviewControls({
       <PanelTool id="pick" menu={[{ label: t("workspace.pickElement"), icon: <MousePointer2 size="sm" />, checked: picking, disabled: pickDisabled && !picking, onSelect: onTogglePicking }]}>
         <IconButton size="sm" className="preview-pick-button" label={picking ? t("workspace.stopPicking") : t("workspace.pickElement")}
           active={picking} disabled={pickDisabled && !picking} onClick={onTogglePicking}><MousePointer2 size="sm" /></IconButton>
+      </PanelTool>
+      <PanelTool id="sketch" menu={[{ label: t("workspace.sketchGame"), icon: <Pencil size="sm" />, checked: sketching, disabled: pickDisabled && !sketching, onSelect: onToggleSketching }]}>
+        <IconButton size="sm" className="preview-pick-button" label={sketching ? t("workspace.attachSketch") : t("workspace.sketchGame")}
+          active={sketching} disabled={pickDisabled && !sketching} onClick={onToggleSketching}><Pencil size="sm" /></IconButton>
       </PanelTool>
       {/* Only while the agent plays the game, or the window was asked for, does the toggle do anything. */}
       {agentPlaytestWatch && (agentPlaytestWatch.activeSessions > 0 || agentPlaytestWatch.visible) ? (

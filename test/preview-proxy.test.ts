@@ -188,6 +188,53 @@ describe("preview content isolation", () => {
     expect(script).toContain("if (typeof state.pick === 'boolean') setPicking(state.pick);");
     expect(script).toContain("label.replace(/\\s+/g, ' ')");
   });
+  it("freezes one page for sketching and reports the drawing only when the editor asked", async () => {
+    const server = createServer((_incoming, outgoing) => outgoing.writeHead(200, { "content-type": "text/html" }).end("<head></head>"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const sketched = vi.fn();
+    const proxy = await createPreviewProxy(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, () => {}, { onSketch: sketched });
+    cleanups.push(() => proxy.close());
+    const html = await (await fetch(`${proxy.url}/level?__ohmygame_client=editor`)).text();
+    const bridge = new URL(html.match(/src="([^"]+bridge[^"]+)"/)![1], proxy.url).href;
+    const events = (await fetch(`${bridge}&events=1`)).body!.getReader();
+    expect(new TextDecoder().decode((await events.read()).value)).toContain('"sketch":"off"');
+    const report = (value: unknown, sketch = true) => fetch(sketch ? `${bridge}&sketch=1` : bridge, { method: "POST", headers: { origin: proxy.url }, body: JSON.stringify(value) });
+    // A one-pixel PNG.
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    // A page can't send a sketch nobody asked for, and finishing needs a sketch to finish.
+    await report({ type: "sketch", sketch: { image: png, width: 1, height: 1 } });
+    proxy.setSketching("editor", "finish");
+    await report({ type: "sketch", sketch: { image: png, width: 1, height: 1 } });
+    expect(sketched).not.toHaveBeenCalled();
+    proxy.setSketching("editor", "drawing");
+    expect(new TextDecoder().decode((await events.read()).value)).toContain('"sketch":"drawing"');
+    proxy.setSketching("editor", "finish");
+    expect(new TextDecoder().decode((await events.read()).value)).toContain('"sketch":"finish"');
+    await report({ type: "sketch", path: "/level?__ohmygame_client=editor", sketch: { image: png, width: 1, height: 1 } });
+    expect(sketched).toHaveBeenLastCalledWith("editor", { mediaType: "image/png", data: expect.any(Buffer), width: 1, height: 1, path: "/level" });
+    expect((sketched.mock.lastCall![1] as { data: Buffer }).data.subarray(1, 4).toString()).toBe("PNG");
+    // Put away, or ended with nothing drawn.
+    proxy.setSketching("editor", "drawing");
+    await report({ type: "sketch", sketch: null });
+    expect(sketched).toHaveBeenLastCalledWith("editor", undefined);
+    expect(sketched).toHaveBeenCalledTimes(2);
+    proxy.setSketching("editor", "drawing");
+    proxy.setSketching("editor", "off");
+    await report({ type: "sketch", sketch: null });
+    expect(sketched).toHaveBeenCalledTimes(2);
+    // Only a real JPEG or PNG of a bounded size, and only on the sketch endpoint.
+    proxy.setSketching("editor", "drawing");
+    expect((await report({ type: "sketch", sketch: { image: png.replace("image/png", "image/jpeg"), width: 1, height: 1 } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { image: "data:image/svg+xml;base64,PHN2Zy8+", width: 1, height: 1 } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { image: png, width: 0, height: 1 } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { image: png, width: 1, height: 1 } }, false)).status).toBe(400);
+    expect((await report({ type: "heartbeat" })).status).toBe(400);
+    expect(sketched).toHaveBeenCalledTimes(2);
+    const script = await (await fetch(bridge)).text();
+    expect(script).toContain("if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);");
+    expect(script).toContain("window.requestAnimationFrame = function (callback) {");
+  });
   it("pushes static reloads immediately and replaces or closes document streams", async () => {
     const server = createServer((_incoming, outgoing) =>
       outgoing

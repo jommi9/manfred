@@ -191,7 +191,7 @@ import { ConnectionService } from "./connections.js";
 import { PluginConfigurationStore } from "./plugin-configuration.js";
 import { PluginMcpHost } from "./plugin-mcp-host.js";
 import { registerConnectionRoutes } from "./connection-routes.js";
-import type { PluginMention } from "../shared/contracts.js";
+import type { PluginMention, PreviewSketchState } from "../shared/contracts.js";
 import { hasPluginMentionToken, PLUGIN_ARCHIVE_MAX_BYTES, PLUGIN_DOWNLOAD_SOURCES, pluginMentionToken, type PluginAddSource, type PluginDownloadSource, type PluginLogView, type PluginMcpResult, type PluginSourceUpdate, type PluginTheme, type PluginUninstallPreview, type ProjectPluginItem, type ProjectPluginsView, type StorePlugin } from "../shared/plugins.js";
 import { pluginSettingsView } from "../shared/plugin-settings.js";
 import { CORE_PROJECT_TYPES, projectTypePlugin } from "../shared/project-file.js";
@@ -5032,6 +5032,27 @@ export function createApp(options: AppOptions = {}) {
       if (!previews.setPicking(project, request.body.client, request.body.active) && request.body.active)
         return reply.code(409).send({ error: "The preview is not running" });
       return reply.code(204).send();
+    },
+  );
+  // Sketching freezes one preview page for drawing on; finishing attaches the drawing as a `preview.sketched` event.
+  app.put<{ Params: { projectId: string }; Body: { client: string; state: PreviewSketchState } }>(
+    "/projects/:projectId/preview/sketching",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["client", "state"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" }, state: { type: "string", enum: ["drawing", "finish", "off"] } } } } },
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      if (!previews.setSketching(project, request.body.client, request.body.state) && request.body.state === "drawing")
+        return reply.code(409).send({ error: "The preview is not running" });
+      return reply.code(204).send();
+    },
+  );
+  // A finished sketch's picture, handed over once.
+  app.get<{ Params: { projectId: string; sketchId: string } }>(
+    "/projects/:projectId/preview/sketches/:sketchId",
+    async (request, reply) => {
+      const item = previews.takeSketch(request.params.projectId, request.params.sketchId);
+      if (!item) return reply.code(404).send({ error: "Sketch not found" });
+      return reply.header("content-type", item.sketch.mediaType).header("cache-control", "no-store").send(item.data);
     },
   );
   // A gamepad map presses keys in the person's pages of the game; null turns it off.

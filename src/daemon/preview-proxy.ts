@@ -1,6 +1,6 @@
 import type { GameTuningScalar } from "../shared/game-tuning.js";
 import type { GamepadKeyMap } from "../shared/preview-input.js";
-import type { PreviewPick } from "../shared/contracts.js";
+import type { PreviewPick, PreviewSketchState } from "../shared/contracts.js";
 import {
   PREVIEW_CLIENT_QUERY,
   PREVIEW_SOURCE_QUERY,
@@ -21,6 +21,10 @@ import {
 } from "../shared/preview-diagnostics.js";
 
 const BRIDGE_PATH = "/__ohmygame_preview_bridge__.js";
+/** A sketch is one picture, so its report may be far larger than any other. */
+const MAX_SKETCH_REPORT_BYTES = 6 * 1024 * 1024;
+const MAX_SKETCH_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_SKETCH_SIDE = 4_096;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 
 export interface PreviewProxy {
@@ -29,6 +33,8 @@ export interface PreviewProxy {
   reload(): void;
   /** Turns a page's next click into a pick, or stops picking there. */
   setPicking(client: string, active: boolean): void;
+  /** Freezes a page's game for drawing on, attaches what is drawn, or puts the drawing away. */
+  setSketching(client: string, state: PreviewSketchState): void;
   /** The values the person's pages of the game should use; AI tests keep what is saved. */
   setTuning(values: Record<string, GameTuningScalar>): void;
   /** The gamepad map the person's pages press keys with; AI tests get none. */
@@ -54,6 +60,8 @@ export async function createPreviewProxy(
     onTuningConnected?: (connected: boolean) => void;
     /** A page reported a pick, or that picking was cancelled. */
     onPick?: (client: string, pick?: PreviewPick) => void;
+    /** A page finished sketching: its picture, or nothing when it was put away or empty. */
+    onSketch?: (client: string, sketch?: PreviewSketchImage) => void;
   } = {},
 ): Promise<PreviewProxy> {
   const target = new URL(targetUrl);
@@ -79,6 +87,8 @@ export async function createPreviewProxy(
   const reloadStreams = new Map<number, ServerResponse>();
   /** Clients whose page is picking. */
   const picking = new Set<string>();
+  /** Clients whose page is sketching, and whether the editor asked it to finish. */
+  const sketching = new Map<string, Exclude<PreviewSketchState, "off">>();
   let tuning: Record<string, GameTuningScalar> = {};
   let inputMap: GamepadKeyMap | null = null;
   /** Documents whose game listens for tuned values. */
@@ -187,7 +197,7 @@ export async function createPreviewProxy(
             connection: "keep-alive",
           });
           outgoing.write(
-            `data: ${JSON.stringify({ reload: reloadRevision, pick: picking.has(context.client), ...(context.playtest ? {} : { tuning, inputMap }) })}\n\n`,
+            `data: ${JSON.stringify({ reload: reloadRevision, pick: picking.has(context.client), sketch: sketching.get(context.client) ?? "off", ...(context.playtest ? {} : { tuning, inputMap }) })}\n\n`,
           );
           reloadStreams.set(document, outgoing);
           outgoing.once("close", () => {
@@ -207,7 +217,7 @@ export async function createPreviewProxy(
           const document = Number(
             new URL(incoming.url, target).searchParams.get("document"),
           );
-          void receiveBridgeMessage(incoming)
+          void receiveBridgeMessage(incoming, new URL(incoming.url, target).searchParams.get("sketch") === "1")
             .then((message) => {
               const context = documents.get(document);
               if (message.type === "resume" && context)
@@ -231,6 +241,9 @@ export async function createPreviewProxy(
                 // Only a pick the editor asked for: a page can't put text in the next message by itself.
                 if (message.type === "pick" && picking.delete(context.client))
                   options.onPick?.(context.client, message.pick ?? undefined);
+                // Only a sketch the editor asked for, like a pick.
+                if (message.type === "sketch" && sketching.delete(context.client))
+                  options.onSketch?.(context.client, message.sketch ?? undefined);
                 if (message.type === "tuning" && !context.playtest && reloadStreams.has(document) && !tuningDocuments.has(document)) {
                   tuningDocuments.add(document);
                   if (tuningDocuments.size === 1) options.onTuningConnected?.(true);
@@ -519,6 +532,14 @@ export async function createPreviewProxy(
       const stream = document === undefined ? undefined : reloadStreams.get(document);
       stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, pick: active })}\n\n`);
     },
+    setSketching: (client, state) => {
+      if (state === "off") sketching.delete(client);
+      else if (state === "drawing" || sketching.has(client)) sketching.set(client, state);
+      else return;
+      const document = clients.get(client);
+      const stream = document === undefined ? undefined : reloadStreams.get(document);
+      stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, sketch: state })}\n\n`);
+    },
     setTuning: (values) => {
       if (JSON.stringify(values) === JSON.stringify(tuning)) return;
       tuning = values;
@@ -618,34 +639,47 @@ function compilationMessage(body: string, pathname: string): string {
   return `The preview could not compile ${pathname}. Check the preview's error details and project code.`;
 }
 
+/** A sketch as the bridge sent it: the image decoded, its size and page checked. */
+export interface PreviewSketchImage {
+  mediaType: "image/jpeg" | "image/png";
+  data: Buffer;
+  width: number;
+  height: number;
+  path: string;
+}
+
 type BridgeMessage = {
-  type: "heartbeat" | "resume" | "navigation" | "close" | "diagnostic" | "source" | "pick" | "tuning";
+  type: "heartbeat" | "resume" | "navigation" | "close" | "diagnostic" | "source" | "pick" | "tuning" | "sketch";
   source?: "editor" | "player";
   path?: string;
   diagnostic?: PreviewDiagnostic | null;
   pick?: PreviewPick | null;
+  sketch?: PreviewSketchImage | null;
 };
 async function receiveBridgeMessage(
   incoming: IncomingMessage,
+  sketch = false,
 ): Promise<BridgeMessage> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of incoming) {
     size += chunk.length;
-    if (size > MAX_PREVIEW_DIAGNOSTIC_LENGTH * 6 + 2_256)
+    if (size > (sketch ? MAX_SKETCH_REPORT_BYTES : MAX_PREVIEW_DIAGNOSTIC_LENGTH * 6 + 2_256))
       throw new Error("Preview report is too large");
     chunks.push(Buffer.from(chunk));
   }
   const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   if (
     !value ||
-    !["heartbeat", "resume", "navigation", "close", "diagnostic", "source", "pick", "tuning"].includes(
+    !["heartbeat", "resume", "navigation", "close", "diagnostic", "source", "pick", "tuning", "sketch"].includes(
       value.type,
-    )
+    ) || (value.type === "sketch") !== sketch
   )
     throw new Error("Invalid preview message");
   const pick = value.type === "pick" ? previewPick(value.pick, value.path) : undefined;
   if (value.type === "pick" && pick === undefined) throw new Error("Invalid preview pick");
+  const drawn = value.type === "sketch" ? previewSketch(value.sketch, value.path) : undefined;
+  if (value.type === "sketch" && drawn === undefined) throw new Error("Invalid preview sketch");
   if (value.type === "source" && value.source !== "editor" && value.source !== "player") throw new Error("Invalid preview source");
   const diagnostic =
     value.diagnostic === null ? null : previewDiagnostic(value.diagnostic);
@@ -658,6 +692,29 @@ async function receiveBridgeMessage(
       typeof value.path === "string" ? value.path.slice(0, 2_000) : undefined,
     diagnostic,
     ...(pick !== undefined ? { pick } : {}),
+    ...(drawn !== undefined ? { sketch: drawn } : {}),
+  };
+}
+
+/** A sketch as the bridge sent it, decoded and bounded; null when there was nothing to attach. */
+function previewSketch(value: unknown, path: unknown): PreviewSketchImage | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== "object") return undefined;
+  const item = value as Record<string, unknown>;
+  const match = typeof item.image === "string" ? /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(item.image) : null;
+  const side = (field: unknown) => typeof field === "number" && Number.isInteger(field) && field > 0 && field <= MAX_SKETCH_SIDE ? field : undefined;
+  const width = side(item.width), height = side(item.height);
+  if (!match || width === undefined || height === undefined) return undefined;
+  const data = Buffer.from(match[2], "base64");
+  const jpeg = data[0] === 0xff && data[1] === 0xd8;
+  const png = data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (!data.length || data.length > MAX_SKETCH_IMAGE_BYTES || (match[1] === "image/jpeg" ? !jpeg : !png)) return undefined;
+  return {
+    mediaType: match[1] as PreviewSketchImage["mediaType"],
+    data,
+    width,
+    height,
+    path: typeof path === "string" ? previewPagePath(path.slice(0, 2_000)) : "/",
   };
 }
 
@@ -712,9 +769,9 @@ const path = () => {
   url.searchParams.delete('ohmygamePlaytest');
   return url.pathname + url.search + url.hash;
 };
-const send = (message) => {
+const send = (message, url = endpoint) => {
   pending = pending.then(async () => {
-    const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...message, path: path() }) });
+    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...message, path: path() }) });
     if (!response.ok) return;
     const state = await response.json();
     if (revision !== undefined && revision !== state.reload) location.reload();
@@ -812,6 +869,185 @@ const setPicking = (active) => {
   for (const type of blocked) window[method](type, swallow, true);
   document.documentElement.style.cursor = active ? 'crosshair' : '';
   if (!active) showOutline(undefined);
+};
+// Sketching: the game holds its last frame while the person draws on it for the
+// agent. Frames the game asks for wait until the drawing is attached or put away.
+const nativeFrame = window.requestAnimationFrame.bind(window);
+const nativeCancelFrame = window.cancelAnimationFrame.bind(window);
+let frozen = false;
+const heldFrames = new Map();
+window.requestAnimationFrame = function (callback) {
+  const id = nativeFrame((time) => {
+    if (frozen) heldFrames.set(id, callback);
+    else callback(time);
+  });
+  return id;
+};
+window.cancelAnimationFrame = function (id) {
+  heldFrames.delete(id);
+  nativeCancelFrame(id);
+};
+const SKETCH_COLOR = '#ff2d55';
+const SKETCH_MAX_SIDE = 1600;
+let sketch;
+const sketchPoint = (event) => [event.clientX, event.clientY];
+// The game's canvases as they are on screen. A WebGL canvas is only readable in the frame it was drawn in.
+const captureFrame = () => {
+  const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
+  const scale = Math.min(devicePixelRatio || 1, SKETCH_MAX_SIDE / Math.max(width, height));
+  const frame = document.createElement('canvas');
+  frame.width = Math.max(1, Math.round(width * scale));
+  frame.height = Math.max(1, Math.round(height * scale));
+  const context = frame.getContext('2d');
+  context.fillStyle = getComputedStyle(document.body || document.documentElement).backgroundColor || '#000';
+  if (context.fillStyle === 'rgba(0, 0, 0, 0)') context.fillStyle = '#000';
+  context.fillRect(0, 0, frame.width, frame.height);
+  for (const canvas of document.querySelectorAll('canvas')) {
+    if (canvas === sketch?.layer) continue;
+    const bounds = canvas.getBoundingClientRect();
+    if (bounds.width < 1 || bounds.height < 1 || !canvas.width || !canvas.height) continue;
+    try { context.drawImage(canvas, bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale); } catch {}
+  }
+  return { frame, scale };
+};
+const drawStroke = (context, stroke, scale) => {
+  const points = stroke.points.map(([x, y]) => [x * scale, y * scale]);
+  if (!points.length) return;
+  const [start, end] = [points[0], points[points.length - 1]];
+  const trace = () => {
+    context.beginPath();
+    if (stroke.tool === 'box') context.rect(start[0], start[1], end[0] - start[0], end[1] - start[1]);
+    else if (stroke.tool === 'arrow') {
+      const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
+      const head = 16 * scale;
+      context.moveTo(start[0], start[1]);
+      context.lineTo(end[0], end[1]);
+      context.moveTo(end[0] - head * Math.cos(angle - 0.45), end[1] - head * Math.sin(angle - 0.45));
+      context.lineTo(end[0], end[1]);
+      context.lineTo(end[0] - head * Math.cos(angle + 0.45), end[1] - head * Math.sin(angle + 0.45));
+    } else {
+      context.moveTo(start[0], start[1]);
+      for (const point of points.slice(1)) context.lineTo(point[0], point[1]);
+      if (points.length === 1) context.lineTo(start[0] + 0.1, start[1]);
+    }
+  };
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  // A dark edge keeps the line readable on any game.
+  trace();
+  context.strokeStyle = 'rgba(0, 0, 0, .55)';
+  context.lineWidth = 7 * scale;
+  context.stroke();
+  trace();
+  context.strokeStyle = SKETCH_COLOR;
+  context.lineWidth = 4 * scale;
+  context.stroke();
+};
+const paintSketch = () => {
+  if (!sketch) return;
+  const ratio = devicePixelRatio || 1;
+  const { layer } = sketch;
+  if (layer.width !== Math.round(innerWidth * ratio) || layer.height !== Math.round(innerHeight * ratio)) {
+    layer.width = Math.round(innerWidth * ratio);
+    layer.height = Math.round(innerHeight * ratio);
+  }
+  const context = layer.getContext('2d');
+  context.clearRect(0, 0, layer.width, layer.height);
+  for (const stroke of sketch.strokes) drawStroke(context, stroke, ratio);
+  if (sketch.stroke) drawStroke(context, sketch.stroke, ratio);
+};
+const onSketchDown = (event) => {
+  swallow(event);
+  if (event.type !== 'pointerdown' || event.button !== 0 || !sketch?.frame) return;
+  // Keys reach the page only while it has focus, and a swallowed press doesn't move focus.
+  window.focus();
+  sketch.stroke = { tool: sketch.tool, points: [sketchPoint(event)] };
+  paintSketch();
+};
+const onSketchMove = (event) => {
+  swallow(event);
+  if (event.type !== 'pointermove' || !sketch?.stroke) return;
+  const point = sketchPoint(event);
+  if (sketch.stroke.tool === 'pen') sketch.stroke.points.push(point);
+  else sketch.stroke.points = [sketch.stroke.points[0], point];
+  paintSketch();
+};
+const onSketchUp = (event) => {
+  swallow(event);
+  if (event.type !== 'pointerup' || !sketch?.stroke) return;
+  sketch.strokes.push(sketch.stroke);
+  sketch.stroke = undefined;
+  paintSketch();
+};
+const SKETCH_TOOLS = { Digit1: 'pen', Digit2: 'arrow', Digit3: 'box' };
+const onSketchKey = (event) => {
+  swallow(event);
+  if (event.type !== 'keydown' || !sketch) return;
+  if (event.key === 'Escape') setSketching('off', true);
+  else if (event.key === 'Enter') setSketching('finish');
+  else if (event.code === 'KeyZ' || event.key === 'Backspace') { sketch.strokes.pop(); paintSketch(); }
+  else if (SKETCH_TOOLS[event.code]) sketch.tool = SKETCH_TOOLS[event.code];
+};
+const sketchDown = ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick', 'contextmenu', 'wheel'];
+const sketchMove = ['pointermove', 'mousemove', 'touchmove'];
+const sketchUp = ['pointerup', 'pointercancel', 'mouseup', 'touchend', 'touchcancel'];
+const sketchKeys = ['keydown', 'keyup', 'keypress'];
+const listenSketch = (method) => {
+  for (const type of sketchDown) window[method](type, onSketchDown, { capture: true, passive: false });
+  for (const type of sketchMove) window[method](type, onSketchMove, { capture: true, passive: false });
+  for (const type of sketchUp) window[method](type, onSketchUp, { capture: true, passive: false });
+  for (const type of sketchKeys) window[method](type, onSketchKey, true);
+  window[method]('resize', paintSketch);
+};
+const sketchImage = () => {
+  const { frame, scale } = sketch.frame;
+  const context = frame.getContext('2d');
+  for (const stroke of sketch.strokes) drawStroke(context, stroke, scale);
+  let image = frame.toDataURL('image/jpeg', 0.85);
+  if (image.length > 5_000_000) image = frame.toDataURL('image/jpeg', 0.6);
+  return { image, width: frame.width, height: frame.height };
+};
+const releaseFrames = () => {
+  frozen = false;
+  const waiting = [...heldFrames.values()];
+  heldFrames.clear();
+  if (waiting.length) nativeFrame((time) => {
+    for (const callback of waiting) {
+      try { callback(time); } catch (error) { setTimeout(() => { throw error; }); }
+    }
+  });
+};
+// 'drawing' freezes the game; 'finish' attaches what is drawn; 'off' puts it away.
+// The page reports how it ended unless the editor itself put the drawing away.
+const setSketching = (state, report = false) => {
+  if (state === 'drawing') {
+    if (sketch) return;
+    setPicking(false);
+    releaseKeys();
+    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    const layer = document.createElement('canvas');
+    layer.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483647;pointer-events:none;box-shadow:inset 0 0 0 3px ' + SKETCH_COLOR;
+    sketch = { layer, tool: 'pen', strokes: [] };
+    document.documentElement.append(layer);
+    document.documentElement.style.cursor = 'crosshair';
+    listenSketch('addEventListener');
+    // Runs after the game's own callback this frame, so its canvases still hold what it drew.
+    nativeFrame(() => {
+      if (!sketch || sketch.layer !== layer) return;
+      sketch.frame = captureFrame();
+      frozen = true;
+      paintSketch();
+    });
+    return;
+  }
+  if (!sketch) return;
+  const finished = state === 'finish' && sketch.frame && sketch.strokes.length ? sketchImage() : null;
+  listenSketch('removeEventListener');
+  sketch.layer.remove();
+  sketch = undefined;
+  document.documentElement.style.cursor = '';
+  releaseFrames();
+  if (state === 'finish' || report) send({ type: 'sketch', sketch: finished }, endpoint + '&sketch=1');
 };
 // The game's own setter, which may appear long after the page loads or be
 // replaced when the game restarts itself. Only ids and values reach it.
@@ -912,6 +1148,7 @@ const connectReload = () => {
     if (revision !== undefined && revision !== state.reload) location.reload();
     revision = state.reload;
     if (typeof state.pick === 'boolean') setPicking(state.pick);
+    if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);
   };

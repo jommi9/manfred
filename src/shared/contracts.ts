@@ -507,6 +507,20 @@ export interface PreviewPick {
   path: string;
 }
 
+/** A frozen frame of the game with the person's drawing on it, kept by the daemon until the editor fetches it. */
+export interface PreviewSketch {
+  id: string;
+  mediaType: "image/jpeg" | "image/png";
+  /** In image pixels. */
+  width: number;
+  height: number;
+  /** The page it was on. */
+  path: string;
+}
+
+/** What a page that is sketching does next: keep drawing, attach what it has, or put it away. */
+export type PreviewSketchState = "drawing" | "finish" | "off";
+
 export interface PreviewRuntimeState {
   status: PreviewStatus;
   url?: string;
@@ -1640,6 +1654,8 @@ export interface RuntimeEventData {
   "preview.updated": { preview: PreviewRuntimeState };
   /** Without a pick, the person cancelled. */
   "preview.picked": { client: string; pick?: PreviewPick };
+  /** A page finished sketching; without `sketch` it was put away or had nothing drawn. */
+  "preview.sketched": { client: string; sketch?: PreviewSketch };
   /** The project's tuned values, or who listens for them, changed. */
   "preview.tuning": GameTuningState;
   "agent.started": { prompt: string; source?: PromptSource; mentions?: PluginMention[]; images?: PromptImage[]; attachments?: ConversationAttachment[]; contexts?: PromptContextLabel[]; revision?: "last-turn" };
@@ -1687,6 +1703,7 @@ export const RUNTIME_EVENT_TYPES = [
   "project.files.changed",
   "preview.updated",
   "preview.picked",
+  "preview.sketched",
   "preview.tuning",
   "agent.started",
   "checkpoint.created",

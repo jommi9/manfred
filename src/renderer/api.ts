@@ -5,6 +5,7 @@ import { notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { PluginMediaKind, PluginMediaModelList, PluginSave3DModel } from "../shared/plugin-manifest.js";
 export { MODELS_CHANGED_EVENT, notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { GameTuningScalar, GameTuningState } from "../shared/game-tuning.js";
+import type { PreviewSketch, PreviewSketchState } from "../shared/contracts.js";
 import { diagnosticsFileName } from "../shared/diagnostics.js";
 import { PROJECT_ARCHIVE_CONTENT_TYPE } from "../shared/project-archive.js";
 import type { CommunityCommentPage, CommunityGameStats, CommunityGamesQuery, CommunityProfile, CreateCommunityCommentResult, GameNameAvailability, PublishContents } from "../shared/publish-v1.js";
@@ -2058,6 +2059,17 @@ export function saveGameTuning(projectId: string): Promise<{ state: GameTuningSt
 /** Turns the preview page's next click into a `preview.picked` event, or stops that. */
 export async function setPreviewPicking(projectId: string, client: string, active: boolean): Promise<void> {
   await request(`/projects/${projectId}/preview/picking`, { method: "PUT", body: JSON.stringify({ client, active }) });
+}
+/** Freezes the preview page's game for drawing on, attaches the drawing as a `preview.sketched` event, or puts it away. */
+export async function setPreviewSketching(projectId: string, client: string, state: PreviewSketchState): Promise<void> {
+  await request(`/projects/${projectId}/preview/sketching`, { method: "PUT", body: JSON.stringify({ client, state }) });
+}
+/** A finished sketch's picture; the daemon hands it over once. */
+export async function fetchPreviewSketch(projectId: string, sketch: PreviewSketch): Promise<File> {
+  const response = await fetch(apiUrl(`/projects/${projectId}/preview/sketches/${encodeURIComponent(sketch.id)}`), { headers: runtimeHeaders() });
+  if (!response.ok) throw await responseError(response);
+  const extension = sketch.mediaType === "image/png" ? "png" : "jpg";
+  return new File([await response.blob()], `game-sketch-${sketch.id.slice(0, 8)}.${extension}`, { type: sketch.mediaType });
 }
 export async function releasePreview(projectId: string, leaseId: string): Promise<void> {
   await request(`/projects/${projectId}/preview/leases/${leaseId}`, { method: "DELETE" });
