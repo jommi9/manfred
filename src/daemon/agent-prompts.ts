@@ -33,6 +33,9 @@ const GENERATED_MEDIA = generatedMedia(".ohmygame/media/");
 /** Images sent in chat are references; they stay out of every build unless the game takes a copy. */
 const CONVERSATION_IMAGES = "Images the user sends in the conversation are kept under .ohmygame/local/references/ as references, outside the game. When asked to use one in the game, copy it into the game's own files and reference that copy.";
 
+/** Notes the person leaves while playing (F1 in the game); see src/daemon/playtest-notes.ts. */
+const PLAYTEST_NOTES = "Notes the user leaves while playing are kept under .ohmygame/local/notes/<id>/: note.json holds what they wrote, the marks they drew (in fractions of the page), the keys they pressed in the seconds before, the game's errors and tuning changes then, and the game's state if it defines window.__OHMYGAME_STATE__ = () => (a small JSON object of what matters, such as the level, the player's position and mode); frame.jpg is the frozen frame and sketch.jpg the same with the drawing. When the user sends notes or asks about them, read their files. When a note is dealt with, set its \"status\" to \"done\" in note.json. If a note's state would have told you more, offer to add or extend window.__OHMYGAME_STATE__; normal gameplay must not depend on it.";
+
 /** Before making media, what the person kept and their sources may already have. */
 const LIBRARY_MEDIA = "Before generating images, sounds, music or models for a game, look for suitable ones with library_search when it is available: the person's own Library first, then the Library sources it lists, with a short English query. Use a fitting one with library_use, which copies it into the project beside generated files, returns its path and records any credit in CREDITS.md; treat that copy as a generated file. Generate what neither has, or when the request asks for new or bespoke art.";
 
@@ -55,6 +58,7 @@ const WEB_GAME_INSTRUCTIONS = [
   LIBRARY_MEDIA,
   GENERATED_MEDIA,
   CONVERSATION_IMAGES,
+  PLAYTEST_NOTES,
   "To use a file from .ohmygame/media/, copy it into the game's own source, under src/ to import it or public/ for a fixed URL, and reference it from there. Nothing in .ohmygame/ is part of the published build.",
   "When game_use is available, verify important changes with real input and screenshots; a successful build alone is not a playtest. Do not install Playwright, Puppeteer, or browser binaries for verification. If real input cannot reliably reach or identify an important state, expose the smallest test-only bridge as globalThis.__OHMYGAME_PLAYTEST__ with any of snapshot(), reset(), setSeed(seed), and step(milliseconds); game_use reports which it finds and calls them. Normal gameplay must not depend on the bridge.",
 ] as const;

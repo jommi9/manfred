@@ -5,7 +5,7 @@ import { notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { PluginMediaKind, PluginMediaModelList, PluginSave3DModel } from "../shared/plugin-manifest.js";
 export { MODELS_CHANGED_EVENT, notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { GameTuningScalar, GameTuningState } from "../shared/game-tuning.js";
-import type { PreviewSketch, PreviewSketchState } from "../shared/contracts.js";
+import type { PlaytestNote, PreviewSketchState } from "../shared/contracts.js";
 import { diagnosticsFileName } from "../shared/diagnostics.js";
 import { PROJECT_ARCHIVE_CONTENT_TYPE } from "../shared/project-archive.js";
 import type { CommunityCommentPage, CommunityGameStats, CommunityGamesQuery, CommunityProfile, CreateCommunityCommentResult, GameNameAvailability, PublishContents } from "../shared/publish-v1.js";
@@ -2064,12 +2064,29 @@ export async function setPreviewPicking(projectId: string, client: string, activ
 export async function setPreviewSketching(projectId: string, client: string, state: PreviewSketchState): Promise<void> {
   await request(`/projects/${projectId}/preview/sketching`, { method: "PUT", body: JSON.stringify({ client, state }) });
 }
-/** A finished sketch's picture; the daemon hands it over once. */
-export async function fetchPreviewSketch(projectId: string, sketch: PreviewSketch): Promise<File> {
-  const response = await fetch(apiUrl(`/projects/${projectId}/preview/sketches/${encodeURIComponent(sketch.id)}`), { headers: runtimeHeaders() });
+/** The notes the person left while playing, newest first. */
+export async function listPlaytestNotes(projectId: string): Promise<PlaytestNote[]> {
+  return (await request<{ notes: PlaytestNote[] }>(`/projects/${projectId}/notes`)).notes;
+}
+export function updatePlaytestNote(projectId: string, noteId: string, changes: { status?: PlaytestNote["status"]; text?: string }): Promise<PlaytestNote> {
+  return request(`/projects/${projectId}/notes/${encodeURIComponent(noteId)}`, { method: "PATCH", body: JSON.stringify(changes) });
+}
+export async function deletePlaytestNote(projectId: string, noteId: string): Promise<void> {
+  await request(`/projects/${projectId}/notes/${encodeURIComponent(noteId)}`, { method: "DELETE" });
+}
+/** Whether a note the editor asked for still waits for its next message; true only once. */
+export async function takePlaytestNoteForChat(projectId: string, noteId: string): Promise<boolean> {
+  const response = await fetch(apiUrl(`/projects/${projectId}/notes/${encodeURIComponent(noteId)}/chat`), { method: "POST", headers: runtimeHeaders() });
+  if (response.status === 404) return false;
   if (!response.ok) throw await responseError(response);
-  const extension = sketch.mediaType === "image/png" ? "png" : "jpg";
-  return new File([await response.blob()], `game-sketch-${sketch.id.slice(0, 8)}.${extension}`, { type: sketch.mediaType });
+  return true;
+}
+/** A note's picture: its drawing when it has one, else the frame. */
+export async function fetchPlaytestNoteImage(projectId: string, note: Pick<PlaytestNote, "id" | "images">, name = note.images.sketch ?? note.images.frame, signal?: AbortSignal): Promise<File> {
+  const response = await fetch(apiUrl(`/projects/${projectId}/notes/${encodeURIComponent(note.id)}/images/${encodeURIComponent(name)}`), { headers: runtimeHeaders(), signal });
+  if (!response.ok) throw await responseError(response);
+  const type = name.endsWith(".png") ? "image/png" : "image/jpeg";
+  return new File([await response.blob()], `game-note-${note.id}-${name}`, { type });
 }
 export async function releasePreview(projectId: string, leaseId: string): Promise<void> {
   await request(`/projects/${projectId}/preview/leases/${leaseId}`, { method: "DELETE" });

@@ -44,7 +44,8 @@ import { previewElementContext } from "../shared/preview-element-context.js";
 import { isProgressLink } from "../shared/extension-host-protocol.js";
 import { publicationOf } from "../shared/publish-v1.js";
 import { isAppProjectType } from "./project-types.js";
-import type { AgentContextUsage, AgentModel, AgentReasoningLevel, CheckpointChangeItem, ConversationCapabilities, ConversationDetail, ConversationSummary, LimitResume, PendingPrompt, PluginMention, PromptAttachment, PromptContext, PromptImage, PromptMode, PromptReference, QuestionnaireResponse, RuntimeEvent, RuntimeEventData, ThreadItem } from "../shared/contracts.js";
+import type { PlaytestNote, AgentContextUsage, AgentModel, AgentReasoningLevel, CheckpointChangeItem, ConversationCapabilities, ConversationDetail, ConversationSummary, LimitResume, PendingPrompt, PluginMention, PromptAttachment, PromptContext, PromptImage, PromptMode, PromptReference, QuestionnaireResponse, RuntimeEvent, RuntimeEventData, ThreadItem } from "../shared/contracts.js";
+import { MAX_NOTE_PICTURES, playtestNotesPrompt } from "./playtest-notes-panel.js";
 import { findAgentModel, preferredAgentModel } from "../shared/agent-models.js";
 import { isWebRuntimeProjectType, supportsWebPreview } from "../shared/project-runtime.js";
 import {
@@ -127,7 +128,9 @@ import {
   answerPluginPanelCapture,
   answerPluginPageTool,
   runDraftPageCommand,
-  fetchPreviewSketch,
+  fetchPlaytestNoteImage,
+  listPlaytestNotes,
+  takePlaytestNoteForChat,
 } from "./api.js";
 import { AgentAccountMenu } from "./agent-account-menu.js";
 import { PluginLogDialog } from "./plugin-log.js";
@@ -418,6 +421,7 @@ export function ProjectShell({
   const [sketchingClient, setSketchingClient] = useState<string>();
   const sketchingRef = useRef(sketchingClient);
   sketchingRef.current = sketchingClient;
+  const [notesRevision, setNotesRevision] = useState(0);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [playSlot, setPlaySlot] = useState<HTMLSpanElement | null>(null);
   // The project's settings, on this tab while they are open. A game shows its own tab through the slot.
@@ -635,17 +639,18 @@ export function ProjectShell({
             revealPanel("chat");
           }
         }
-        if (event.type === "preview.sketched") {
-          // Like a pick, only the sketch this window asked for.
-          const asked = sketchingRef.current === event.data.client;
-          setSketchingClient((current) => current === event.data.client ? undefined : current);
-          const sketch = event.data.sketch;
-          if (sketch && asked) {
-            void fetchPreviewSketch(projectId, sketch).then((file) => {
-              if (disposed) return;
-              const draft = composerDrafts.get({ projectId, conversationId: selectedConversationId });
-              draft.update({ attachments: appendAttachments(draft.getSnapshot().attachments, attachmentFiles([file])), focusRequestId: crypto.randomUUID() });
-              revealPanel("chat");
+        if (event.type === "playtest-notes.changed") setNotesRevision((revision) => revision + 1);
+        if (event.type === "preview.noted") {
+          setNotesRevision((revision) => revision + 1);
+          // Like a pick, only the note this window asked for, and only once: events are replayed.
+          const asked = event.data.chat && sketchingRef.current === event.data.client;
+          if (event.data.chat) setSketchingClient((current) => current === event.data.client ? undefined : current);
+          const noteId = event.data.noteId;
+          if (asked && noteId) {
+            void takePlaytestNoteForChat(projectId, noteId).then(async (waiting) => {
+              if (!waiting || disposed) return;
+              const note = (await listPlaytestNotes(projectId)).find((entry) => entry.id === noteId);
+              if (note && !disposed) await sendNotesToChatRef.current([note]);
             }).catch((error: unknown) => { if (!disposed) dispatch({ type: "notice", message: errorMessage(error) }); });
           }
         }
@@ -1596,6 +1601,23 @@ export function ProjectShell({
     addToChat(text);
   }, [addToChat]);
 
+  /** Puts notes in the next message: what they say, where their files are, and their pictures. */
+  async function sendNotesToChat(notes: PlaytestNote[]): Promise<void> {
+    if (!notes.length) return;
+    const pictured = notes.slice(0, MAX_NOTE_PICTURES);
+    const files = await Promise.all(pictured.map((note) => fetchPlaytestNoteImage(projectId, note)));
+    const text = playtestNotesPrompt(notes, files.length);
+    if (!state.conversation) {
+      requestPrompt(text);
+      return;
+    }
+    const draft = composerDrafts.get({ projectId, conversationId: state.conversation.id });
+    draft.insertPrompt(text);
+    draft.update({ attachments: appendAttachments(draft.getSnapshot().attachments, attachmentFiles(files)), focusRequestId: crypto.randomUUID() });
+    revealPanel("chat");
+  }
+  const sendNotesToChatRef = useRef(sendNotesToChat);
+  sendNotesToChatRef.current = sendNotesToChat;
   function requestPrompt(text: string): void {
     revealPanel("chat");
     // Before a conversation is open, the text waits for one.
@@ -2059,6 +2081,8 @@ export function ProjectShell({
           onPickingChange={setPickingClient}
           sketchingClient={sketchingClient}
           onSketchingChange={setSketchingClient}
+          notesRevision={notesRevision}
+          onSendNotes={sendNotesToChat}
           previewDevices={plugins.previewDevices}
           settingsSlot={settingsSlot}
           onOpenSettings={() => setSettingsTab("workspace")}

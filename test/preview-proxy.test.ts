@@ -188,52 +188,69 @@ describe("preview content isolation", () => {
     expect(script).toContain("if (typeof state.pick === 'boolean') setPicking(state.pick);");
     expect(script).toContain("label.replace(/\\s+/g, ' ')");
   });
-  it("freezes one page for sketching and reports the drawing only when the editor asked", async () => {
+  it("keeps the notes a page leaves and gives the editor only the ones it asked for", async () => {
     const server = createServer((_incoming, outgoing) => outgoing.writeHead(200, { "content-type": "text/html" }).end("<head></head>"));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-    const sketched = vi.fn();
-    const proxy = await createPreviewProxy(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, () => {}, { onSketch: sketched });
+    const noted = vi.fn();
+    const proxy = await createPreviewProxy(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, () => {}, { onNote: noted });
     cleanups.push(() => proxy.close());
     const html = await (await fetch(`${proxy.url}/level?__ohmygame_client=editor`)).text();
     const bridge = new URL(html.match(/src="([^"]+bridge[^"]+)"/)![1], proxy.url).href;
     const events = (await fetch(`${bridge}&events=1`)).body!.getReader();
     expect(new TextDecoder().decode((await events.read()).value)).toContain('"sketch":"off"');
-    const report = (value: unknown, sketch = true) => fetch(sketch ? `${bridge}&sketch=1` : bridge, { method: "POST", headers: { origin: proxy.url }, body: JSON.stringify(value) });
+    const report = (value: unknown, sketch = true, url = bridge) => fetch(sketch ? `${url}&sketch=1` : url, { method: "POST", headers: { origin: proxy.url }, body: JSON.stringify(value) });
     // A one-pixel PNG.
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-    // A page can't send a sketch nobody asked for, and finishing needs a sketch to finish.
-    await report({ type: "sketch", sketch: { image: png, width: 1, height: 1 } });
+    const frame = { image: png, width: 1, height: 1 };
+    const note = (fields: Record<string, unknown> = {}) => ({ text: "Jump feels floaty", shapes: [], inputs: [], viewport: { width: 800, height: 600 }, pageTime: 12.345, ...fields });
+    // F1 in the page: the note goes to the notes, not the chat.
+    await report({ type: "sketch", path: "/level?__ohmygame_client=editor", sketch: { frame, note: note({ inputs: [{ t: -0.5, type: "keydown", code: "Space" }, { t: -0.4, type: "keyup", code: "bad code!" }], state: { level: 2 } }) } });
+    expect(noted).toHaveBeenLastCalledWith("editor", expect.objectContaining({ text: "Jump feels floaty", path: "/level", pageTime: 12.35, inputs: [{ t: -0.5, type: "keydown", code: "Space" }], state: { level: 2 },
+      frame: { mediaType: "image/png", data: expect.any(Buffer), width: 1, height: 1 } }), false);
+    // Nothing written or drawn, or put away, is no note; a finish nobody started does nothing.
+    await report({ type: "sketch", sketch: { frame, note: note({ text: "  " }) } });
+    await report({ type: "sketch", sketch: null });
     proxy.setSketching("editor", "finish");
-    await report({ type: "sketch", sketch: { image: png, width: 1, height: 1 } });
-    expect(sketched).not.toHaveBeenCalled();
+    expect(noted).toHaveBeenCalledTimes(1);
+    // The editor's own note goes to its next message too.
     proxy.setSketching("editor", "drawing");
     expect(new TextDecoder().decode((await events.read()).value)).toContain('"sketch":"drawing"');
     proxy.setSketching("editor", "finish");
     expect(new TextDecoder().decode((await events.read()).value)).toContain('"sketch":"finish"');
-    await report({ type: "sketch", path: "/level?__ohmygame_client=editor", sketch: { image: png, width: 1, height: 1 } });
-    expect(sketched).toHaveBeenLastCalledWith("editor", { mediaType: "image/png", data: expect.any(Buffer), width: 1, height: 1, path: "/level" });
-    expect((sketched.mock.lastCall![1] as { data: Buffer }).data.subarray(1, 4).toString()).toBe("PNG");
-    // Put away, or ended with nothing drawn.
+    await report({ type: "sketch", sketch: { frame, sketch: frame, note: note({ text: "", shapes: [{ kind: "arrow", points: [[0.1, 0.2], [0.3, 0.3], [1.5, -1]] }] }) } });
+    expect(noted).toHaveBeenLastCalledWith("editor", expect.objectContaining({ text: "", shapes: [{ kind: "arrow", points: [[0.1, 0.2], [1, 0]] }], sketch: expect.objectContaining({ mediaType: "image/png" }) }), true);
     proxy.setSketching("editor", "drawing");
     await report({ type: "sketch", sketch: null });
-    expect(sketched).toHaveBeenLastCalledWith("editor", undefined);
-    expect(sketched).toHaveBeenCalledTimes(2);
+    expect(noted).toHaveBeenLastCalledWith("editor", undefined, true);
+    expect(noted).toHaveBeenCalledTimes(3);
     proxy.setSketching("editor", "drawing");
     proxy.setSketching("editor", "off");
     await report({ type: "sketch", sketch: null });
-    expect(sketched).toHaveBeenCalledTimes(2);
-    // Only a real JPEG or PNG of a bounded size, and only on the sketch endpoint.
-    proxy.setSketching("editor", "drawing");
-    expect((await report({ type: "sketch", sketch: { image: png.replace("image/png", "image/jpeg"), width: 1, height: 1 } })).status).toBe(400);
-    expect((await report({ type: "sketch", sketch: { image: "data:image/svg+xml;base64,PHN2Zy8+", width: 1, height: 1 } })).status).toBe(400);
-    expect((await report({ type: "sketch", sketch: { image: png, width: 0, height: 1 } })).status).toBe(400);
-    expect((await report({ type: "sketch", sketch: { image: png, width: 1, height: 1 } }, false)).status).toBe(400);
+    expect(noted).toHaveBeenCalledTimes(3);
+    // F1 in the editor freezes the page for the notes alone.
+    proxy.setSketching("editor", "note");
+    let streamed = "";
+    while (!streamed.includes('"sketch":"note"')) streamed += new TextDecoder().decode((await events.read()).value);
+    expect(streamed).toContain('"sketch":"off"');
+    // Only real JPEG or PNG pictures of a bounded size, bounded notes, and only on the note endpoint.
+    expect((await report({ type: "sketch", sketch: { frame: { ...frame, image: png.replace("image/png", "image/jpeg") }, note: note() } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { frame: { ...frame, image: "data:image/svg+xml;base64,PHN2Zy8+" }, note: note() } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { frame: { ...frame, width: 0 }, note: note() } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { frame, note: note({ text: "x".repeat(4001) }) } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { frame, note: note({ shapes: [{ kind: "circle", points: [[0, 0]] }] }) } })).status).toBe(400);
+    expect((await report({ type: "sketch", sketch: { frame, note: note() } }, false)).status).toBe(400);
     expect((await report({ type: "heartbeat" })).status).toBe(400);
-    expect(sketched).toHaveBeenCalledTimes(2);
+    // An agent's playtest page leaves no notes.
+    const playtestHtml = await (await fetch(`${proxy.url}/level?__ohmygame_client=agent&__ohmygame_view=playtest`)).text();
+    const playtestBridge = new URL(playtestHtml.match(/src="([^"]+bridge[^"]+)"/)![1], proxy.url).href;
+    await (await fetch(`${playtestBridge}&events=1`)).body!.getReader().read();
+    expect((await report({ type: "sketch", sketch: { frame, note: note() } }, true, playtestBridge)).status).toBe(200);
+    expect(noted).toHaveBeenCalledTimes(3);
     const script = await (await fetch(bridge)).text();
-    expect(script).toContain("if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);");
+    expect(script).toContain("if (state.sketch === 'note') setSketching('drawing', false, false);");
     expect(script).toContain("window.requestAnimationFrame = function (callback) {");
+    expect(script).toContain("if (event.code !== 'F1' || !event.isTrusted) return;");
   });
   it("pushes static reloads immediately and replaces or closes document streams", async () => {
     const server = createServer((_incoming, outgoing) =>

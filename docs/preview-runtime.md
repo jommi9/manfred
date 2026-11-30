@@ -250,36 +250,64 @@ editor, cancels. The daemon validates and bounds the report and publishes
 `preview.picked`, and the chat adds it as a `preview-element` context chip. A
 game drawn into one canvas only offers the `<canvas>` element.
 
-### Sketching on the game
+### Playtest notes and sketches
 
-The Game panel's sketch button freezes the game on its current frame so the
-person can draw on it, which says where something is in a game drawn into one
-canvas better than a pick can. `PUT /projects/:id/preview/sketching`
-(`{ client, state }`) reaches the page's bridge over its refresh stream like
-picking. `drawing` freezes the game, `finish` attaches what is drawn, and `off`
-puts it away and lets the game go on.
+The person can stop the game at any moment and leave a note on it: a few words
+and marks drawn on the frozen frame, which say where something is in a game
+drawn into one canvas better than a pick can. F1 in the game, or in the editor
+while the Game panel shows it, leaves a note for later: Enter saves it and the
+game goes on. The Game panel's sketch button does the same for the message
+being written: Enter attaches the note to it. Notes wait in the Game panel's
+Notes panel until the person sends them to the chat, marks them done or
+deletes them.
+
+`PUT /projects/:id/preview/sketching` (`{ client, state }`) reaches the page's
+bridge over its refresh stream like picking. `drawing` freezes the game for a
+note the editor wants in its message, `note` for one that only goes to the
+notes, `finish` keeps what is written and drawn, and `off` puts the editor's
+note away and lets the game go on.
 
 - The bridge wraps `requestAnimationFrame` when the page loads. To freeze, it
   copies the page's canvases right after the game's own callback in that frame,
   while a WebGL canvas still holds what it drew, and then holds back the frames
-  the game asks for. They run together, once, when sketching ends. A game that
+  the game asks for. They run together, once, when the note ends. A game that
   runs on timers rather than animation frames keeps running, and its WebGL
   canvases may copy blank. Sound and the game's clock carry on.
-- While sketching, the page takes pointer, touch, wheel and key input for the
-  drawing and passes none to the game, and pointer lock is released. 1 draws
-  with a pen, 2 an arrow and 3 a box; Z or Backspace undoes; Enter attaches
-  and Escape puts it away, in the page or in the editor.
-- Finishing draws the strokes over the copied frame, at most 1600 pixels on the
-  long side, and posts it to the bridge's `sketch=1` endpoint as a JPEG. The
-  daemon takes only a sketch the editor asked for, checks that it is a JPEG or
-  PNG of at most 4 MB and 4096 pixels a side, and publishes
-  `preview.sketched` with the sketch's id. Events are replayed, so the picture
-  waits in the daemon, at most 4 per project, until the editor fetches it once
-  from `GET /projects/:id/preview/sketches/:sketchId` and attaches it to the
-  message being written. An empty or cancelled sketch publishes the event
-  without one.
+- While a note is open, the page takes pointer, touch, wheel and key input for
+  the note and passes none to the game, and pointer lock is released. A card at
+  the bottom, in a shadow root of its own, holds the text. 1 draws with a pen,
+  2 an arrow and 3 a box, and Z or Backspace undoes, while nothing is written
+  yet or from the card's buttons; Enter keeps the note, Shift+Enter starts a new
+  line and Escape puts it away.
+- The bridge keeps the last 10 seconds of key and pointer presses, at most
+  400, and when a note opens it reads `window.__OHMYGAME_STATE__()` if the game
+  defines it: a small JSON value, at most 32 KB, of what matters, such as the
+  level and the player's position.
+- Keeping a note posts it to the bridge's `sketch=1` endpoint: the frame as a
+  JPEG of at most 1600 pixels on the long side, the same with the drawing when
+  there is one, the text, the marks in fractions of the page (a box's middle
+  and an arrow's head also name the page element under them when it isn't a
+  canvas), the presses and the state. The daemon checks the pictures are JPEG
+  or PNG of at most 4 MB and 4096 pixels a side and bounds the rest, adds the
+  game's errors and changed tuning values at that moment, and writes the note
+  to `.ohmygame/local/notes/<id>/` as `note.json`, `frame.jpg` and
+  `sketch.jpg` (see `PlaytestNote` in `src/shared/contracts.ts`). An agent
+  reads them there and sets `status` to `done` when it has dealt with one.
+  Notes are this computer's: checkpoints, archives and builds leave them out.
+  A project keeps at most 300, and a page can't write one more often than
+  every 0.75 seconds. An agent's playtest page leaves none.
+- The daemon publishes `preview.noted` with the note's id. For the note the
+  editor asked for, the editor takes it once with
+  `POST /projects/:id/notes/:noteId/chat`, since events are replayed, and puts
+  its words, its file's path and its picture in the message being written. A
+  note from F1 reaches a message only when the person sends it from the Notes
+  panel. An empty or cancelled note the editor asked for publishes the event
+  without an id.
+- `GET /projects/:id/notes` lists them, newest first;
+  `PATCH /projects/:id/notes/:noteId` (`{ status?, text? }`) and `DELETE` change
+  them; `GET /projects/:id/notes/:noteId/images/:name` serves their pictures.
 - HTML drawn over the game, such as a menu, isn't in the copy; the person's
-  drawing is.
+  drawing is. Input the gamepad map presses for the person isn't in the presses.
 
 ## Native plugin preview
 

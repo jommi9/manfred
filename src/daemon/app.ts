@@ -105,6 +105,7 @@ import { registerCommunityRoutes } from "./publish/community-routes.js";
 import { LocalPublisher } from "./publish/local.js";
 import { LOCAL_DEBUG_ACCESS_TOKEN } from "../shared/local-debug.js";
 import { PreviewManager, PreviewCancelledError } from "./preview.js";
+import { PlaytestNoteError, PlaytestNotes } from "./playtest-notes.js";
 import { ProjectAssetError, ProjectManager, projectFolderType, ProjectWorkspaceError, resolveStartupDirectory } from "./projects.js";
 import { createTemplateProject, ExampleError, ExampleStore } from "./examples.js";
 import { ModelCatalogRefresh } from "./model-catalog-refresh.js";
@@ -684,8 +685,27 @@ export function createApp(options: AppOptions = {}) {
     push: (project, values) => previews.setTuning(project, values),
     publish: (project, state) => events.publish(project.id, "preview.tuning", state),
   });
+  const playtestNotes = new PlaytestNotes();
   const previews = new PreviewManager(events, {
     tuning: gameTuning,
+    // A note the person left while playing, with what the daemon knows of that moment. The editor's
+    // own notes go to its next message; events are replayed, so it takes each one once.
+    onNote: (project, client, report, asked) => {
+      if (!report) {
+        events.publish(project.id, "preview.noted", { client, chat: true });
+        return;
+      }
+      void (async () => {
+        const tuning = await gameTuning.state(project).catch(() => undefined);
+        const diagnostics = project.preview.diagnostics ?? (project.preview.diagnostic ? [project.preview.diagnostic] : undefined);
+        const note = await playtestNotes.save(project, report, { diagnostics, tuning: tuning?.draft, fromPage: !asked });
+        if (asked) playtestNotes.markForChat(project.id, note.id);
+        events.publish(project.id, "preview.noted", { client, noteId: note.id, chat: asked });
+      })().catch((error: unknown) => {
+        if (asked) events.publish(project.id, "preview.noted", { client, chat: true });
+        app.log.warn({ err: error }, "A playtest note could not be saved");
+      });
+    },
     webBuild: (project, signal, log) => buildWebPreview({ folder: project.workspacePath, services: pluginServices, signal, onProgress: log }),
   });
   const checkpoints = new CheckpointStore();
@@ -5037,24 +5057,72 @@ export function createApp(options: AppOptions = {}) {
   // Sketching freezes one preview page for drawing on; finishing attaches the drawing as a `preview.sketched` event.
   app.put<{ Params: { projectId: string }; Body: { client: string; state: PreviewSketchState } }>(
     "/projects/:projectId/preview/sketching",
-    { schema: { body: { type: "object", additionalProperties: false, required: ["client", "state"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" }, state: { type: "string", enum: ["drawing", "finish", "off"] } } } } },
+    { schema: { body: { type: "object", additionalProperties: false, required: ["client", "state"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" }, state: { type: "string", enum: ["drawing", "note", "finish", "off"] } } } } },
     async (request, reply) => {
       const project = projects.get(request.params.projectId);
       if (!project) return reply.code(404).send({ error: "Project not found" });
-      if (!previews.setSketching(project, request.body.client, request.body.state) && request.body.state === "drawing")
+      if (!previews.setSketching(project, request.body.client, request.body.state) && (request.body.state === "drawing" || request.body.state === "note"))
         return reply.code(409).send({ error: "The preview is not running" });
       return reply.code(204).send();
     },
   );
-  // A finished sketch's picture, handed over once.
-  app.get<{ Params: { projectId: string; sketchId: string } }>(
-    "/projects/:projectId/preview/sketches/:sketchId",
+  // The notes the person left while playing, newest first; see src/daemon/playtest-notes.ts.
+  const noteError = (reply: FastifyReply, error: unknown) => {
+    if (error instanceof PlaytestNoteError) return reply.code(409).send({ error: error.message });
+    throw error;
+  };
+  app.get<{ Params: { projectId: string } }>("/projects/:projectId/notes", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      return { notes: await playtestNotes.list(project) };
+    } catch (error) {
+      return noteError(reply, error);
+    }
+  });
+  app.patch<{ Params: { projectId: string; noteId: string }; Body: { status?: "open" | "done"; text?: string } }>(
+    "/projects/:projectId/notes/:noteId",
+    { schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: { status: { type: "string", enum: ["open", "done"] }, text: { type: "string", maxLength: 4000 } } } } },
     async (request, reply) => {
-      const item = previews.takeSketch(request.params.projectId, request.params.sketchId);
-      if (!item) return reply.code(404).send({ error: "Sketch not found" });
-      return reply.header("content-type", item.sketch.mediaType).header("cache-control", "no-store").send(item.data);
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      try {
+        const note = await playtestNotes.update(project, request.params.noteId, request.body);
+        if (!note) return reply.code(404).send({ error: "Note not found" });
+        events.publish(project.id, "playtest-notes.changed", {});
+        return note;
+      } catch (error) {
+        return noteError(reply, error);
+      }
     },
   );
+  app.delete<{ Params: { projectId: string; noteId: string } }>("/projects/:projectId/notes/:noteId", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      if (!(await playtestNotes.remove(project, request.params.noteId))) return reply.code(404).send({ error: "Note not found" });
+      events.publish(project.id, "playtest-notes.changed", {});
+      return reply.code(204).send();
+    } catch (error) {
+      return noteError(reply, error);
+    }
+  });
+  app.get<{ Params: { projectId: string; noteId: string; name: string } }>("/projects/:projectId/notes/:noteId/images/:name", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      const image = await playtestNotes.image(project, request.params.noteId, request.params.name);
+      if (!image) return reply.code(404).send({ error: "Image not found" });
+      return reply.header("content-type", image.mediaType).header("cache-control", "no-store").send(image.data);
+    } catch (error) {
+      return noteError(reply, error);
+    }
+  });
+  // A note the editor asked for, handed to its next message once.
+  app.post<{ Params: { projectId: string; noteId: string } }>("/projects/:projectId/notes/:noteId/chat", async (request, reply) => {
+    if (!playtestNotes.takeForChat(request.params.projectId, request.params.noteId)) return reply.code(404).send({ error: "Note not waiting" });
+    return reply.code(204).send();
+  });
   // A gamepad map presses keys in the person's pages of the game; null turns it off.
   app.put<{ Params: { projectId: string }; Body: { map: unknown } }>(
     "/projects/:projectId/preview/input-map",

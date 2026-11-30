@@ -11924,6 +11924,46 @@ summary.work-summary:hover {
   gap: var(--space-2);
 }
 
+/* Playtest notes, beside the game like the Tune panel */
+.playtest-notes-panel { flex-basis: 300px; }
+.playtest-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.playtest-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.playtest-note-picture {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid var(--border);
+  background: var(--surface-muted, var(--border));
+}
+.playtest-note-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: var(--text-md);
+}
+.playtest-note-text.is-empty { color: var(--text-muted); font-style: italic; }
+.playtest-note-meta {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.playtest-note-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.playtest-note-actions .ui-button { margin-right: auto; }
+
 /* A conversation's instructions, part by part */
 .conversation-instructions {
   display: grid;

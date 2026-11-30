@@ -507,19 +507,63 @@ export interface PreviewPick {
   path: string;
 }
 
-/** A frozen frame of the game with the person's drawing on it, kept by the daemon until the editor fetches it. */
-export interface PreviewSketch {
-  id: string;
-  mediaType: "image/jpeg" | "image/png";
-  /** In image pixels. */
-  width: number;
-  height: number;
-  /** The page it was on. */
-  path: string;
+/** A mark the person drew on a frozen frame, in fractions of the page's width and height (0 to 1). */
+export interface PlaytestNoteShape {
+  kind: "pen" | "arrow" | "box";
+  /** A pen's line, an arrow's tail then head, or a box's two corners. */
+  points: [number, number][];
+  /** The page element under a box's middle or an arrow's head, when it isn't the game's canvas. */
+  target?: Omit<PreviewPick, "path">;
 }
 
-/** What a page that is sketching does next: keep drawing, attach what it has, or put it away. */
-export type PreviewSketchState = "drawing" | "finish" | "off";
+/** A key or button the person pressed shortly before freezing the game. */
+export interface PlaytestNoteInput {
+  /** Seconds before the freeze, so 0 or less. */
+  t: number;
+  type: "keydown" | "keyup" | "pointerdown" | "pointerup";
+  /** A key's `code`, such as "KeyW". */
+  code?: string;
+  button?: number;
+  /** Where a pointer was, in fractions of the page. */
+  x?: number;
+  y?: number;
+}
+
+/**
+ * A note the person left while playing: what they wrote and drew on a frozen
+ * frame, with what was happening then. Kept in the project's
+ * `.ohmygame/local/notes/<id>/note.json`, beside `frame.jpg` and, when they
+ * drew, `sketch.jpg`, so an agent can read the whole note from its files.
+ */
+export interface PlaytestNote {
+  id: string;
+  createdAt: string;
+  status: "open" | "done";
+  text: string;
+  /** The page it was on. */
+  path: string;
+  /** The page's size in CSS pixels. */
+  viewport: { width: number; height: number };
+  /** Seconds since the page loaded. */
+  pageTime: number;
+  shapes: PlaytestNoteShape[];
+  /** The last seconds of input, oldest first. */
+  inputs: PlaytestNoteInput[];
+  /** What the game said about itself through `window.__OHMYGAME_STATE__()`, when it defines it. */
+  state?: unknown;
+  /** The game's errors at the time. */
+  diagnostics?: import("./preview-diagnostics.js").PreviewDiagnostic[];
+  /** Tuning values that differed from the saved ones at the time. */
+  tuning?: Record<string, import("./game-tuning.js").GameTuningScalar>;
+  /** Image files beside the note. */
+  images: { frame: string; sketch?: string };
+}
+
+/**
+ * What a page that is sketching does next: freeze for a note the editor wants in the chat ("drawing"),
+ * freeze for a note that only goes to the notes ("note"), keep what it has, or put it away.
+ */
+export type PreviewSketchState = "drawing" | "note" | "finish" | "off";
 
 export interface PreviewRuntimeState {
   status: PreviewStatus;
@@ -1655,7 +1699,8 @@ export interface RuntimeEventData {
   /** Without a pick, the person cancelled. */
   "preview.picked": { client: string; pick?: PreviewPick };
   /** A page finished sketching; without `sketch` it was put away or had nothing drawn. */
-  "preview.sketched": { client: string; sketch?: PreviewSketch };
+  "preview.noted": { client: string; noteId?: string; chat: boolean };
+  "playtest-notes.changed": Record<string, never>;
   /** The project's tuned values, or who listens for them, changed. */
   "preview.tuning": GameTuningState;
   "agent.started": { prompt: string; source?: PromptSource; mentions?: PluginMention[]; images?: PromptImage[]; attachments?: ConversationAttachment[]; contexts?: PromptContextLabel[]; revision?: "last-turn" };
@@ -1703,7 +1748,8 @@ export const RUNTIME_EVENT_TYPES = [
   "project.files.changed",
   "preview.updated",
   "preview.picked",
-  "preview.sketched",
+  "preview.noted",
+  "playtest-notes.changed",
   "preview.tuning",
   "agent.started",
   "checkpoint.created",

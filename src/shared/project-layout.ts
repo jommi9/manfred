@@ -45,6 +45,12 @@ export function isConversationReferencePath(relativePath: string): boolean {
 export function isProjectMediaPath(relativePath: string): boolean {
   return isConversationReferencePath(relativePath) || relativePath.startsWith(`${PROJECT_MEDIA_DIRECTORY}/`);
 }
+/**
+ * Notes the person left while playing, one folder each (`<id>/note.json` and
+ * its images). They belong to this computer, like references: checkpoints,
+ * archives and builds leave them out.
+ */
+export const PLAYTEST_NOTES_DIRECTORY = ".ohmygame/local/notes";
 /** What the pages of each plugin the project carries failed with lately, for the agent to read; see `plugin-pages.ts`. */
 export const PROJECT_PLUGIN_ERRORS_DIRECTORY = ".ohmygame/local/plugin-errors";
 

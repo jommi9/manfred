@@ -9,8 +9,8 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import type { PreviewSketch, PreviewSketchState, ProjectState } from "../shared/contracts.js";
+import type { PlaytestNoteReport } from "./playtest-notes.js";
+import type { PreviewSketchState, ProjectState } from "../shared/contracts.js";
 import type { RuntimeEventBus } from "../shared/events.js";
 import {
   buildsWebPreview,
@@ -44,8 +44,6 @@ import { isDesignCanvasFile } from "./canvas-files.js";
 
 /** Unused previews kept running at once: the project left last, so going back to it is instant. */
 const MAX_UNUSED_PREVIEWS = 1;
-/** Sketches a project keeps for the editor to fetch; each is one picture of a few hundred KB. */
-const MAX_WAITING_SKETCHES = 4;
 
 interface PreviewOptions {
   readinessTimeoutMs?: number;
@@ -56,6 +54,8 @@ interface PreviewOptions {
    * Builds a `"web-build"` project's web version with its plugin and says
    * which folder to serve; undefined when the project isn't built that way.
    */
+  /** A note the person left in a page of the game; see `PreviewProxy`'s `onNote`. */
+  onNote?: (project: ProjectState, client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
   /** Keeps a project's tuned values; see src/daemon/game-tuning.ts. */
   tuning?: {
     refresh(project: ProjectState): Promise<void>;
@@ -111,8 +111,6 @@ export class PreviewManager {
   readonly #builds = new Map<string, Promise<unknown>>();
   readonly #stopping = new Map<string, Promise<void>>();
   readonly #sessions = new Map<string, PreviewSession>();
-  /** Sketches the editor hasn't fetched yet, oldest first; a few per project at most. */
-  readonly #sketches = new Map<string, Map<string, { sketch: PreviewSketch; data: Buffer }>>();
   readonly #timer: ReturnType<typeof setInterval>;
   readonly #readinessTimeoutMs: number;
 
@@ -203,14 +201,6 @@ export class PreviewManager {
     if (!proxy || project.preview.status !== "ready") return false;
     proxy.setSketching(client, state);
     return true;
-  }
-
-  /** A sketch's picture, handed over once: the editor attaches it to the next message. */
-  takeSketch(projectId: string, id: string): { sketch: PreviewSketch; data: Buffer } | undefined {
-    const sketches = this.#sketches.get(projectId);
-    const item = sketches?.get(id);
-    sketches?.delete(id);
-    return item;
   }
 
   touch(project: ProjectState, id: string, active = true): void {
@@ -668,19 +658,9 @@ export class PreviewManager {
             if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)
               this.events.publish(project.id, "preview.picked", { client, ...(pick ? { pick } : {}) });
           },
-          onSketch: (client, image) => {
-            if (!proxyHandle || this.#proxies.get(project.id) !== proxyHandle) return;
-            if (!image) {
-              this.events.publish(project.id, "preview.sketched", { client });
-              return;
-            }
-            const sketch: PreviewSketch = { id: randomUUID(), mediaType: image.mediaType, width: image.width, height: image.height, path: image.path };
-            const sketches = this.#sketches.get(project.id) ?? new Map<string, { sketch: PreviewSketch; data: Buffer }>();
-            sketches.set(sketch.id, { sketch, data: image.data });
-            // Events are replayed, so they carry the sketch's id and the picture waits here.
-            for (const id of [...sketches.keys()].slice(0, Math.max(0, sketches.size - MAX_WAITING_SKETCHES))) sketches.delete(id);
-            this.#sketches.set(project.id, sketches);
-            this.events.publish(project.id, "preview.sketched", { client, sketch });
+          onNote: (client, note, asked) => {
+            if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)
+              this.options.onNote?.(project, client, note, asked);
           },
           onNavigation: (client, source, pathname) => {
             if (

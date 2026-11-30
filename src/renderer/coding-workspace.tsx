@@ -25,6 +25,7 @@ import {
   Spinner,
   Monitor,
   Pencil,
+  ClipboardList,
   Plus,
   Play,
   RefreshCw,
@@ -45,7 +46,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffec
 import { createPortal } from "react-dom";
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { isBuiltinPreviewViewport, PREVIEW_VIEWPORTS } from "../shared/contracts.js";
-import type { PreviewSketchState, PreviewViewport, ProjectFileOpenMode, ProjectState, WorkspaceFile, WorkspaceFileContent } from "../shared/contracts.js";
+import type { PlaytestNote, PreviewSketchState, PreviewViewport, ProjectFileOpenMode, ProjectState, WorkspaceFile, WorkspaceFileContent } from "../shared/contracts.js";
 import type { GameRename } from "../shared/publish-v1.js";
 import type { ProjectInputMap, ProjectPreviewDevice, ProjectPreviewFilter } from "../shared/plugins.js";
 import { colorMatrixValues, type PreviewColorFilter } from "../shared/preview-filter.js";
@@ -55,7 +56,8 @@ import { buildsWebPreview, projectEngaged, supportsWebPreview } from "../shared/
 import { isProjectDataPath, isProjectMediaPath } from "../shared/project-layout.js";
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { GameTuningPanel } from "./game-tuning-panel.js";
-import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewSketching, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { PlaytestNotesPanel } from "./playtest-notes-panel.js";
+import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewSketching, listPlaytestNotes, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
 import { captureElementImage } from "./page-capture.js";
 import { AssetThumbnail, WorkspaceAssetDialog, assetSortDetail, fileExtension, fileName, filterAssets, hasMediaType, libraryAssetOriginLabel, mediaTypeLabel, type BrowsableAsset, type MediaFilter, type ProjectAssetFilters } from "./asset-browser.js";
 import { sortAssets, type AssetSort } from "./asset-sort.js";
@@ -129,6 +131,10 @@ interface CodingWorkspaceProps {
   /** The preview page whose game is frozen for drawing on, until the drawing is attached or put away. */
   sketchingClient?: string;
   onSketchingChange?: (client: string | undefined) => void;
+  /** Changes when a playtest note was left or changed. */
+  notesRevision?: number;
+  /** Puts notes in the next message; absent when there is no chat to put them in. */
+  onSendNotes?: (notes: PlaytestNote[]) => Promise<void>;
   /** The preview devices the project's plugins add. */
   previewDevices?: readonly ProjectPreviewDevice[];
   /** The colour filters the project's plugins add. */
@@ -185,6 +191,8 @@ export function CodingWorkspace({
   onPickingChange,
   sketchingClient,
   onSketchingChange,
+  notesRevision = 0,
+  onSendNotes,
   previewDevices = NO_DEVICES,
   previewFilters = NO_FILTERS,
   inputMaps = NO_INPUT_MAPS,
@@ -225,6 +233,8 @@ export function CodingWorkspace({
   const [filterId, setFilterId] = useState<string>();
   const filter = previewFilters.find((item) => item.id === filterId);
   const [tuningOpen, setTuningOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [openNotes, setOpenNotes] = useState(0);
   const [previewPath, setPreviewPath] = useState(project?.previewPath ?? "/");
   const [previewClient] = useState(() => crypto.randomUUID());
   const [actualPreviewPath, setActualPreviewPath] = useState(project?.previewPath ?? "/");
@@ -399,17 +409,38 @@ export function CodingWorkspace({
   }, [picking]);
 
   const sketching = sketchingClient !== undefined && sketchingClient === gameClient;
-  // Finishing waits for the page's `preview.sketched`, which ends sketching with or without a picture.
+  // Finishing waits for the page's `preview.noted`, which ends sketching with or without a note.
+  // A "note" goes to the notes alone, so the editor doesn't wait for it.
   async function setSketching(state: PreviewSketchState): Promise<void> {
     if (!project) return;
-    if (state === "drawing") {
+    if (state === "drawing" || state === "note") {
       if (picking) void setPicking(false);
-      onSketchingChange?.(gameClient);
+      // Typing goes to the note's card in the game.
+      previewStage.current?.querySelector("iframe")?.focus();
     }
+    if (state === "drawing") onSketchingChange?.(gameClient);
     if (state === "off") onSketchingChange?.(undefined);
     try { await setPreviewSketching(project.id, gameClient, state); }
-    catch { if (state !== "off") onSketchingChange?.(undefined); }
+    catch { if (state === "drawing" || state === "finish") onSketchingChange?.(undefined); }
   }
+  const notesReady = !!project && preview?.status === "ready" && shows("preview") && !player.open;
+  // F1 leaves a note in the game, from the editor too.
+  useEffect(() => {
+    if (!notesReady || sketching) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "F1" || event.repeat) return;
+      event.preventDefault();
+      void setSketching("note");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notesReady, sketching, gameClient]);
+  useEffect(() => {
+    if (!project) return;
+    let current = true;
+    void listPlaytestNotes(project.id).then((notes) => { if (current) setOpenNotes(notes.filter((note) => note.status === "open").length); }, () => {});
+    return () => { current = false; };
+  }, [project?.id, notesRevision, workspaceRevision]);
   // Sketching ends, and the game goes on, when the page it was in goes away.
   useEffect(() => {
     if (sketchingClient !== undefined && (sketchingClient !== gameClient || preview?.status !== "ready" || !shows("preview") || player.open)) {
@@ -469,6 +500,9 @@ export function CodingWorkspace({
           picking={picking}
           pickDisabled={!project || preview?.status !== "ready" || player.open}
           sketching={sketching}
+          openNotes={openNotes}
+          notesOpen={notesOpen}
+          onToggleNotes={project ? () => setNotesOpen((open) => !open) : undefined}
           tuningOpen={tuningOpen}
           onToggleTuning={buildsWebPreview(project) ? undefined : () => setTuningOpen((open) => !open)}
           recordItem={recordItem}
@@ -498,7 +532,8 @@ export function CodingWorkspace({
             />
             </ErrorBoundary>
             {picking ? <span className="preview-pick-hint" role="status">{t("workspace.pickHint")}</span> : null}
-            {sketching ? <span className="preview-pick-hint" role="status">{t("workspace.sketchHint")}</span> : null}
+            {notesOpen && project ? <PlaytestNotesPanel projectId={project.id} revision={notesRevision + workspaceRevision}
+              onSend={async (notes) => { await onSendNotes?.(notes); }} onClose={() => setNotesOpen(false)} /> : null}
             {tuningOpen && project && !buildsWebPreview(project) ? <GameTuningPanel projectId={project.id} previewReady={preview?.status === "ready"} announced={gameTuning} revision={workspaceRevision} onAskAgent={onAskAgent} onClose={() => setTuningOpen(false)} /> : null}
           </div>
         ) : null}
@@ -610,6 +645,9 @@ function PreviewControls({
   picking,
   pickDisabled,
   sketching,
+  openNotes,
+  notesOpen,
+  onToggleNotes,
   tuningOpen,
   onToggleTuning,
   recordItem,
@@ -641,6 +679,10 @@ function PreviewControls({
   pickDisabled: boolean;
   /** The game is frozen for drawing on; pick's conditions also hold for sketching. */
   sketching: boolean;
+  /** Notes waiting to be dealt with. */
+  openNotes: number;
+  notesOpen: boolean;
+  onToggleNotes?: () => void;
   tuningOpen: boolean;
   /** Absent when this game can't be tuned. */
   onToggleTuning?: () => void;
@@ -669,6 +711,12 @@ function PreviewControls({
         <IconButton size="sm" className="preview-pick-button" label={sketching ? t("workspace.attachSketch") : t("workspace.sketchGame")}
           active={sketching} disabled={pickDisabled && !sketching} onClick={onToggleSketching}><Pencil size="sm" /></IconButton>
       </PanelTool>
+      {onToggleNotes ? <PanelTool id="notes" menu={[{ label: t("playtestNotes.notes"), icon: <ClipboardList size="sm" />, checked: notesOpen, onSelect: onToggleNotes }]}>
+        {openNotes
+          ? <Button size="sm" variant="ghost" className={`preview-notes-button${notesOpen ? " is-active" : ""}`} aria-pressed={notesOpen} title={t("playtestNotes.notes")}
+            icon={<ClipboardList size="sm" />} onClick={onToggleNotes}>{openNotes}</Button>
+          : <IconButton size="sm" className="preview-pick-button" label={t("playtestNotes.notes")} active={notesOpen} onClick={onToggleNotes}><ClipboardList size="sm" /></IconButton>}
+      </PanelTool> : null}
       {/* Only while the agent plays the game, or the window was asked for, does the toggle do anything. */}
       {agentPlaytestWatch && (agentPlaytestWatch.activeSessions > 0 || agentPlaytestWatch.visible) ? (
         <PanelTool id="playtest" priority={2} menu={[{ label: t("workspace.agentPlaytest"), icon: <Gamepad2 size="sm" />, checked: agentPlaytestWatch.visible,

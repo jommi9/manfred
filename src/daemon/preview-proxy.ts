@@ -1,6 +1,7 @@
 import type { GameTuningScalar } from "../shared/game-tuning.js";
 import type { GamepadKeyMap } from "../shared/preview-input.js";
 import type { PreviewPick, PreviewSketchState } from "../shared/contracts.js";
+import { MAX_PLAYTEST_NOTE_REPORT_BYTES, playtestNoteReport, type PlaytestNoteReport } from "./playtest-notes.js";
 import {
   PREVIEW_CLIENT_QUERY,
   PREVIEW_SOURCE_QUERY,
@@ -22,9 +23,6 @@ import {
 
 const BRIDGE_PATH = "/__ohmygame_preview_bridge__.js";
 /** A sketch is one picture, so its report may be far larger than any other. */
-const MAX_SKETCH_REPORT_BYTES = 6 * 1024 * 1024;
-const MAX_SKETCH_IMAGE_BYTES = 4 * 1024 * 1024;
-const MAX_SKETCH_SIDE = 4_096;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 
 export interface PreviewProxy {
@@ -61,7 +59,11 @@ export async function createPreviewProxy(
     /** A page reported a pick, or that picking was cancelled. */
     onPick?: (client: string, pick?: PreviewPick) => void;
     /** A page finished sketching: its picture, or nothing when it was put away or empty. */
-    onSketch?: (client: string, sketch?: PreviewSketchImage) => void;
+    /**
+     * A note the person left in a page: `asked` when the editor started it, so
+     * it may go to the next message; undefined when they put it away empty.
+     */
+    onNote?: (client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
   } = {},
 ): Promise<PreviewProxy> {
   const target = new URL(targetUrl);
@@ -88,7 +90,7 @@ export async function createPreviewProxy(
   /** Clients whose page is picking. */
   const picking = new Set<string>();
   /** Clients whose page is sketching, and whether the editor asked it to finish. */
-  const sketching = new Map<string, Exclude<PreviewSketchState, "off">>();
+  const sketching = new Map<string, "drawing" | "finish">();
   let tuning: Record<string, GameTuningScalar> = {};
   let inputMap: GamepadKeyMap | null = null;
   /** Documents whose game listens for tuned values. */
@@ -241,9 +243,13 @@ export async function createPreviewProxy(
                 // Only a pick the editor asked for: a page can't put text in the next message by itself.
                 if (message.type === "pick" && picking.delete(context.client))
                   options.onPick?.(context.client, message.pick ?? undefined);
-                // Only a sketch the editor asked for, like a pick.
-                if (message.type === "sketch" && sketching.delete(context.client))
-                  options.onSketch?.(context.client, message.sketch ?? undefined);
+                // A note goes to the project's notes; to the next message only when the editor asked for it,
+                // like a pick. An agent's playtest page leaves none.
+                if (message.type === "sketch") {
+                  const asked = sketching.delete(context.client);
+                  if (asked || (message.note && !context.playtest))
+                    options.onNote?.(context.client, message.note ?? undefined, asked);
+                }
                 if (message.type === "tuning" && !context.playtest && reloadStreams.has(document) && !tuningDocuments.has(document)) {
                   tuningDocuments.add(document);
                   if (tuningDocuments.size === 1) options.onTuningConnected?.(true);
@@ -533,7 +539,8 @@ export async function createPreviewProxy(
       stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, pick: active })}\n\n`);
     },
     setSketching: (client, state) => {
-      if (state === "off") sketching.delete(client);
+      // A note for the notes alone, as if F1 was pressed in the page: nothing waits for it here.
+      if (state === "note" || state === "off") sketching.delete(client);
       else if (state === "drawing" || sketching.has(client)) sketching.set(client, state);
       else return;
       const document = clients.get(client);
@@ -639,22 +646,13 @@ function compilationMessage(body: string, pathname: string): string {
   return `The preview could not compile ${pathname}. Check the preview's error details and project code.`;
 }
 
-/** A sketch as the bridge sent it: the image decoded, its size and page checked. */
-export interface PreviewSketchImage {
-  mediaType: "image/jpeg" | "image/png";
-  data: Buffer;
-  width: number;
-  height: number;
-  path: string;
-}
-
 type BridgeMessage = {
   type: "heartbeat" | "resume" | "navigation" | "close" | "diagnostic" | "source" | "pick" | "tuning" | "sketch";
   source?: "editor" | "player";
   path?: string;
   diagnostic?: PreviewDiagnostic | null;
   pick?: PreviewPick | null;
-  sketch?: PreviewSketchImage | null;
+  note?: PlaytestNoteReport | null;
 };
 async function receiveBridgeMessage(
   incoming: IncomingMessage,
@@ -664,7 +662,7 @@ async function receiveBridgeMessage(
   let size = 0;
   for await (const chunk of incoming) {
     size += chunk.length;
-    if (size > (sketch ? MAX_SKETCH_REPORT_BYTES : MAX_PREVIEW_DIAGNOSTIC_LENGTH * 6 + 2_256))
+    if (size > (sketch ? MAX_PLAYTEST_NOTE_REPORT_BYTES : MAX_PREVIEW_DIAGNOSTIC_LENGTH * 6 + 2_256))
       throw new Error("Preview report is too large");
     chunks.push(Buffer.from(chunk));
   }
@@ -678,8 +676,8 @@ async function receiveBridgeMessage(
     throw new Error("Invalid preview message");
   const pick = value.type === "pick" ? previewPick(value.pick, value.path) : undefined;
   if (value.type === "pick" && pick === undefined) throw new Error("Invalid preview pick");
-  const drawn = value.type === "sketch" ? previewSketch(value.sketch, value.path) : undefined;
-  if (value.type === "sketch" && drawn === undefined) throw new Error("Invalid preview sketch");
+  const note = value.type === "sketch" ? playtestNoteReport(value.sketch, value.path) : undefined;
+  if (value.type === "sketch" && note === undefined) throw new Error("Invalid preview note");
   if (value.type === "source" && value.source !== "editor" && value.source !== "player") throw new Error("Invalid preview source");
   const diagnostic =
     value.diagnostic === null ? null : previewDiagnostic(value.diagnostic);
@@ -692,29 +690,7 @@ async function receiveBridgeMessage(
       typeof value.path === "string" ? value.path.slice(0, 2_000) : undefined,
     diagnostic,
     ...(pick !== undefined ? { pick } : {}),
-    ...(drawn !== undefined ? { sketch: drawn } : {}),
-  };
-}
-
-/** A sketch as the bridge sent it, decoded and bounded; null when there was nothing to attach. */
-function previewSketch(value: unknown, path: unknown): PreviewSketchImage | null | undefined {
-  if (value === null) return null;
-  if (!value || typeof value !== "object") return undefined;
-  const item = value as Record<string, unknown>;
-  const match = typeof item.image === "string" ? /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(item.image) : null;
-  const side = (field: unknown) => typeof field === "number" && Number.isInteger(field) && field > 0 && field <= MAX_SKETCH_SIDE ? field : undefined;
-  const width = side(item.width), height = side(item.height);
-  if (!match || width === undefined || height === undefined) return undefined;
-  const data = Buffer.from(match[2], "base64");
-  const jpeg = data[0] === 0xff && data[1] === 0xd8;
-  const png = data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  if (!data.length || data.length > MAX_SKETCH_IMAGE_BYTES || (match[1] === "image/jpeg" ? !jpeg : !png)) return undefined;
-  return {
-    mediaType: match[1] as PreviewSketchImage["mediaType"],
-    data,
-    width,
-    height,
-    path: typeof path === "string" ? previewPagePath(path.slice(0, 2_000)) : "/",
+    ...(note !== undefined ? { note } : {}),
   };
 }
 
@@ -870,8 +846,8 @@ const setPicking = (active) => {
   document.documentElement.style.cursor = active ? 'crosshair' : '';
   if (!active) showOutline(undefined);
 };
-// Sketching: the game holds its last frame while the person draws on it for the
-// agent. Frames the game asks for wait until the drawing is attached or put away.
+// Notes: the game holds its last frame while the person writes and draws on it.
+// Frames the game asks for wait until the note is kept or put away.
 const nativeFrame = window.requestAnimationFrame.bind(window);
 const nativeCancelFrame = window.cancelAnimationFrame.bind(window);
 let frozen = false;
@@ -889,8 +865,38 @@ window.cancelAnimationFrame = function (id) {
 };
 const SKETCH_COLOR = '#ff2d55';
 const SKETCH_MAX_SIDE = 1600;
+const NOTE_LABELS = /^zh/i.test(navigator.language || '') ? {
+  pen: '画笔', arrow: '箭头', box: '方框', undo: '撤销', placeholder: '哪里不对劲，或者一个想法……', save: '保存笔记', attach: '附加到对话',
+  hint: '回车保存笔记，游戏继续 · 1 画笔 · 2 箭头 · 3 方框 · Z 撤销 · Esc 取消', hintAsked: '回车把它附加到对话 · 1 画笔 · 2 箭头 · 3 方框 · Z 撤销 · Esc 取消',
+  saved: '笔记已保存', attached: '已附加到对话',
+} : {
+  pen: 'Pen', arrow: 'Arrow', box: 'Box', undo: 'Undo', placeholder: 'What feels off, or an idea…', save: 'Save note', attach: 'Attach to chat',
+  hint: 'Enter saves the note and the game goes on · 1 pen · 2 arrow · 3 box · Z undo · Esc cancels', hintAsked: 'Enter attaches it to the chat · 1 pen · 2 arrow · 3 box · Z undo · Esc cancels',
+  saved: 'Note saved', attached: 'Attached to the chat',
+};
 let sketch;
 const sketchPoint = (event) => [event.clientX, event.clientY];
+// The last seconds of input, so a note says what the person was doing.
+const INPUT_WINDOW = 10_000;
+const inputLog = [];
+const logInput = (event) => {
+  if (sketch || !event.isTrusted || event.code === 'F1' || (event.type.startsWith('key') && event.repeat)) return;
+  const entry = { t: performance.now(), type: event.type };
+  if (event.type.startsWith('key')) entry.code = event.code;
+  else Object.assign(entry, { button: event.button, x: event.clientX / Math.max(1, innerWidth), y: event.clientY / Math.max(1, innerHeight) });
+  inputLog.push(entry);
+  while (inputLog.length > 400 || entry.t - inputLog[0].t > INPUT_WINDOW) inputLog.shift();
+};
+for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup']) window.addEventListener(type, logInput, { capture: true, passive: true });
+// What the game says about itself, when it defines window.__OHMYGAME_STATE__.
+const gameState = () => {
+  try {
+    const read = window.__OHMYGAME_STATE__;
+    if (typeof read !== 'function') return undefined;
+    const json = JSON.stringify(read());
+    return json && json.length <= 32_000 ? JSON.parse(json) : undefined;
+  } catch { return undefined; }
+};
 // The game's canvases as they are on screen. A WebGL canvas is only readable in the frame it was drawn in.
 const captureFrame = () => {
   const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
@@ -956,7 +962,73 @@ const paintSketch = () => {
   for (const stroke of sketch.strokes) drawStroke(context, stroke, ratio);
   if (sketch.stroke) drawStroke(context, sketch.stroke, ratio);
 };
+const SKETCH_TOOLS = { Digit1: 'pen', Digit2: 'arrow', Digit3: 'box' };
+const setSketchTool = (tool) => { if (sketch) { sketch.tool = tool; sketch.card.update(); } };
+const undoSketch = () => { if (sketch) { sketch.strokes.pop(); paintSketch(); } };
+const focusNote = () => { try { sketch?.card.text.focus({ preventScroll: true }); } catch {} };
+// The note's card sits in its own shadow root, so the game's styles don't reach it
+// and what happens in it stops there instead of reaching the game.
+const CARD_STYLE = ':host{all:initial;cursor:auto}.card{box-sizing:border-box;width:100%;padding:10px;border-radius:12px;background:rgba(20,20,24,.92);color:#f4f4f5;font:13px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}'
+  + '.row{display:flex;gap:6px;align-items:center;margin-bottom:8px}.grow{flex:1}'
+  + 'button{all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.09);font:inherit;color:inherit}button:hover{background:rgba(255,255,255,.18)}'
+  + 'button.on{background:' + SKETCH_COLOR + ';color:#fff}button.save{background:#fff;color:#111;font-weight:600}'
+  + 'textarea{box-sizing:border-box;width:100%;resize:none;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(0,0,0,.35);color:inherit;font:inherit;padding:7px 9px;outline:none}textarea:focus{border-color:' + SKETCH_COLOR + '}'
+  + '.hint{margin-top:6px;font-size:11.5px;opacity:.65}';
+const makeNoteCard = () => {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;width:min(540px,calc(100vw - 32px))';
+  const root = host.attachShadow({ mode: 'closed' });
+  const card = document.createElement('div');
+  card.className = 'card';
+  const style = document.createElement('style');
+  style.textContent = CARD_STYLE;
+  const row = document.createElement('div');
+  row.className = 'row';
+  const button = (label, className, action) => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.textContent = label;
+    if (className) element.className = className;
+    element.addEventListener('click', () => { action(); focusNote(); });
+    row.append(element);
+    return element;
+  };
+  const tools = ['pen', 'arrow', 'box'].map((tool, index) => [tool, button((index + 1) + ' ' + NOTE_LABELS[tool], '', () => setSketchTool(tool))]);
+  button(NOTE_LABELS.undo, '', undoSketch);
+  const grow = document.createElement('span');
+  grow.className = 'grow';
+  row.append(grow);
+  const save = button(NOTE_LABELS.save, 'save', () => setSketching('finish'));
+  const text = document.createElement('textarea');
+  text.rows = 2;
+  text.maxLength = 4000;
+  text.placeholder = NOTE_LABELS.placeholder;
+  const hint = document.createElement('div');
+  hint.className = 'hint';
+  card.append(row, text, hint);
+  root.append(style, card);
+  text.addEventListener('keydown', (event) => {
+    const empty = !text.value;
+    if (event.key === 'Escape') { event.preventDefault(); setSketching('off', true); }
+    else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); setSketching('finish'); }
+    // Until something is written, the drawing keys work here too.
+    else if (empty && (event.code === 'KeyZ' || event.key === 'Backspace') && !event.altKey) { event.preventDefault(); undoSketch(); }
+    else if (empty && SKETCH_TOOLS[event.code] && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setSketchTool(SKETCH_TOOLS[event.code]); }
+  });
+  for (const type of [...sketchDown, ...sketchMove, ...sketchUp, ...sketchKeys]) host.addEventListener(type, (event) => event.stopPropagation());
+  return {
+    host,
+    text,
+    update: () => {
+      for (const [tool, element] of tools) element.className = sketch?.tool === tool ? 'on' : '';
+      save.textContent = sketch?.asked ? NOTE_LABELS.attach : NOTE_LABELS.save;
+      hint.textContent = sketch?.asked ? NOTE_LABELS.hintAsked : NOTE_LABELS.hint;
+    },
+  };
+};
+const inNoteCard = (event) => !!sketch && event.composedPath().includes(sketch.card.host);
 const onSketchDown = (event) => {
+  if (inNoteCard(event)) return;
   swallow(event);
   if (event.type !== 'pointerdown' || event.button !== 0 || !sketch?.frame) return;
   // Keys reach the page only while it has focus, and a swallowed press doesn't move focus.
@@ -965,6 +1037,7 @@ const onSketchDown = (event) => {
   paintSketch();
 };
 const onSketchMove = (event) => {
+  if (inNoteCard(event)) return;
   swallow(event);
   if (event.type !== 'pointermove' || !sketch?.stroke) return;
   const point = sketchPoint(event);
@@ -973,20 +1046,22 @@ const onSketchMove = (event) => {
   paintSketch();
 };
 const onSketchUp = (event) => {
+  if (inNoteCard(event)) return;
   swallow(event);
   if (event.type !== 'pointerup' || !sketch?.stroke) return;
   sketch.strokes.push(sketch.stroke);
   sketch.stroke = undefined;
   paintSketch();
+  focusNote();
 };
-const SKETCH_TOOLS = { Digit1: 'pen', Digit2: 'arrow', Digit3: 'box' };
 const onSketchKey = (event) => {
+  if (inNoteCard(event)) return;
   swallow(event);
   if (event.type !== 'keydown' || !sketch) return;
   if (event.key === 'Escape') setSketching('off', true);
   else if (event.key === 'Enter') setSketching('finish');
-  else if (event.code === 'KeyZ' || event.key === 'Backspace') { sketch.strokes.pop(); paintSketch(); }
-  else if (SKETCH_TOOLS[event.code]) sketch.tool = SKETCH_TOOLS[event.code];
+  else if (event.code === 'KeyZ' || event.key === 'Backspace') undoSketch();
+  else if (SKETCH_TOOLS[event.code]) setSketchTool(SKETCH_TOOLS[event.code]);
 };
 const sketchDown = ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick', 'contextmenu', 'wheel'];
 const sketchMove = ['pointermove', 'mousemove', 'touchmove'];
@@ -999,13 +1074,55 @@ const listenSketch = (method) => {
   for (const type of sketchKeys) window[method](type, onSketchKey, true);
   window[method]('resize', paintSketch);
 };
-const sketchImage = () => {
+const encodeFrame = (canvas) => {
+  let image = canvas.toDataURL('image/jpeg', 0.85);
+  if (image.length > 5_000_000) image = canvas.toDataURL('image/jpeg', 0.6);
+  return { image, width: canvas.width, height: canvas.height };
+};
+// The note as the agent reads it: the frame as it was and with the drawing on it,
+// the marks in fractions of the page, the last seconds of input and the game's state.
+const noteReport = () => {
+  const text = sketch.card.text.value.trim();
+  if (!sketch.frame || (!text && !sketch.strokes.length)) return null;
+  const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
   const { frame, scale } = sketch.frame;
-  const context = frame.getContext('2d');
-  for (const stroke of sketch.strokes) drawStroke(context, stroke, scale);
-  let image = frame.toDataURL('image/jpeg', 0.85);
-  if (image.length > 5_000_000) image = frame.toDataURL('image/jpeg', 0.6);
-  return { image, width: frame.width, height: frame.height };
+  const report = { frame: encodeFrame(frame) };
+  if (sketch.strokes.length) {
+    const drawn = document.createElement('canvas');
+    drawn.width = frame.width;
+    drawn.height = frame.height;
+    const context = drawn.getContext('2d');
+    context.drawImage(frame, 0, 0);
+    for (const stroke of sketch.strokes) drawStroke(context, stroke, scale);
+    report.sketch = encodeFrame(drawn);
+  }
+  const shapes = sketch.strokes.map((stroke) => {
+    const all = stroke.points;
+    const points = all.length > 64 ? Array.from({ length: 64 }, (_, index) => all[Math.floor(index * all.length / 64)]).concat([all[all.length - 1]]) : all;
+    const shape = { kind: stroke.tool, points: points.map(([x, y]) => [x / width, y / height]) };
+    const [start, end] = [all[0], all[all.length - 1]];
+    const spot = stroke.tool === 'box' ? [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2] : stroke.tool === 'arrow' ? end : undefined;
+    const element = spot && document.elementFromPoint(spot[0], spot[1]);
+    if (element instanceof Element && !(element instanceof HTMLCanvasElement) && element !== document.documentElement && element !== document.body && element !== sketch.card.host) shape.target = describe(element);
+    return shape;
+  });
+  report.note = {
+    text,
+    shapes,
+    viewport: { width, height },
+    pageTime: sketch.at / 1000,
+    inputs: sketch.inputs.map((entry) => ({ ...entry, t: (entry.t - sketch.at) / 1000 })),
+    ...(sketch.state !== undefined ? { state: sketch.state } : {}),
+  };
+  return report;
+};
+const noteToast = (text) => {
+  const toast = document.createElement('div');
+  toast.textContent = text;
+  toast.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:999px;background:rgba(20,20,24,.9);color:#fff;font:600 13px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;transition:opacity .3s';
+  document.documentElement.append(toast);
+  setTimeout(() => { toast.style.opacity = '0'; }, 1100);
+  setTimeout(() => toast.remove(), 1500);
 };
 const releaseFrames = () => {
   frozen = false;
@@ -1017,20 +1134,28 @@ const releaseFrames = () => {
     }
   });
 };
-// 'drawing' freezes the game; 'finish' attaches what is drawn; 'off' puts it away.
-// The page reports how it ended unless the editor itself put the drawing away.
-const setSketching = (state, report = false) => {
+// 'drawing' freezes the game for a note; 'finish' keeps what is written and drawn; 'off' puts it away.
+// The editor asks with 'drawing' when the person wants the note in the chat; F1 in the game
+// starts one for the notes alone. The page reports how a note ended unless the editor put it away,
+// and the editor can't put away a note it didn't ask for.
+const setSketching = (state, report = false, asked = true) => {
   if (state === 'drawing') {
-    if (sketch) return;
+    if (sketch) {
+      if (asked) { sketch.asked = true; sketch.card.update(); }
+      return;
+    }
     setPicking(false);
     releaseKeys();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     const layer = document.createElement('canvas');
-    layer.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483647;pointer-events:none;box-shadow:inset 0 0 0 3px ' + SKETCH_COLOR;
-    sketch = { layer, tool: 'pen', strokes: [] };
-    document.documentElement.append(layer);
+    layer.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483646;pointer-events:none;box-shadow:inset 0 0 0 3px ' + SKETCH_COLOR;
+    const card = makeNoteCard();
+    sketch = { layer, card, asked, tool: 'pen', strokes: [], at: performance.now(), inputs: inputLog.slice(), state: gameState() };
+    card.update();
+    document.documentElement.append(layer, card.host);
     document.documentElement.style.cursor = 'crosshair';
     listenSketch('addEventListener');
+    focusNote();
     // Runs after the game's own callback this frame, so its canvases still hold what it drew.
     nativeFrame(() => {
       if (!sketch || sketch.layer !== layer) return;
@@ -1040,15 +1165,24 @@ const setSketching = (state, report = false) => {
     });
     return;
   }
-  if (!sketch) return;
-  const finished = state === 'finish' && sketch.frame && sketch.strokes.length ? sketchImage() : null;
+  if (!sketch || (state === 'off' && !report && !sketch.asked)) return;
+  const finished = state === 'finish' ? noteReport() : null;
+  const wasAsked = sketch.asked;
   listenSketch('removeEventListener');
   sketch.layer.remove();
+  sketch.card.host.remove();
   sketch = undefined;
   document.documentElement.style.cursor = '';
   releaseFrames();
-  if (state === 'finish' || report) send({ type: 'sketch', sketch: finished }, endpoint + '&sketch=1');
+  if (finished || (wasAsked && (state === 'finish' || report))) send({ type: 'sketch', sketch: finished }, endpoint + '&sketch=1');
+  if (finished) noteToast(wasAsked ? NOTE_LABELS.attached : NOTE_LABELS.saved);
 };
+// F1 leaves a note without leaving the game.
+window.addEventListener('keydown', (event) => {
+  if (event.code !== 'F1' || !event.isTrusted) return;
+  swallow(event);
+  if (!sketch) setSketching('drawing', false, false);
+}, true);
 // The game's own setter, which may appear long after the page loads or be
 // replaced when the game restarts itself. Only ids and values reach it.
 const tuningWanted = new Map();
@@ -1148,7 +1282,8 @@ const connectReload = () => {
     if (revision !== undefined && revision !== state.reload) location.reload();
     revision = state.reload;
     if (typeof state.pick === 'boolean') setPicking(state.pick);
-    if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
+    if (state.sketch === 'note') setSketching('drawing', false, false);
+    else if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);
   };
