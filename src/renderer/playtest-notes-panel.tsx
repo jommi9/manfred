@@ -25,14 +25,15 @@ export function playtestNotesPrompt(notes: readonly PlaytestNote[], pictures: nu
   const lines = notes.map((note, index) => {
     const text = note.text ? `"${note.text.replace(/\s+/g, " ")}"` : "(a drawing only)";
     const marks = note.shapes.length ? `, ${note.shapes.length} mark${note.shapes.length === 1 ? "" : "s"}` : "";
+    const rewound = note.frameTime ? `, rewound to ${Math.abs(note.frameTime).toFixed(1)} s before I paused` : "";
     const errors = note.diagnostics?.length ? `, ${note.diagnostics.length} error${note.diagnostics.length === 1 ? "" : "s"} at the time` : "";
-    return `${index + 1}. ${text} on ${note.path}, ${note.pageTime.toFixed(1)} s in${marks}${errors}. File: ${PLAYTEST_NOTES_DIRECTORY}/${note.id}/note.json`;
+    return `${index + 1}. ${text} on ${note.path}, ${note.pageTime.toFixed(1)} s in${rewound}${marks}${errors}. File: ${PLAYTEST_NOTES_DIRECTORY}/${note.id}/note.json`;
   });
   const attached = pictures === notes.length
     ? `The picture${notes.length === 1 ? " of it is" : "s of them are"} attached, in order.`
     : `The pictures of the first ${pictures} are attached, in order; the others are beside their files.`;
   return [
-    `Playtest note${notes.length === 1 ? "" : "s"} I left while playing. ${attached} Each file also has where I drew (in fractions of the page), the keys I pressed in the seconds before, the game's errors then and, if the game defines window.__OHMYGAME_STATE__, its state.`,
+    `Playtest note${notes.length === 1 ? "" : "s"} I left while playing. ${attached} Each file also has where I drew (in fractions of the page), the keys I pressed in the seconds before, the game's errors then and, if the game defines window.__OHMYGAME_STATE__, its state; leadup.jpg beside it shows the seconds before the moment.`,
     ...lines,
     `When you have dealt with a note, set its "status" to "done" in its file.`,
   ].join("\n");
@@ -129,7 +130,7 @@ export function PlaytestNotesPanel({ projectId, revision, onSend, onClose }: {
           {thumbnails[note.id] ? <img className="playtest-note-picture" src={thumbnails[note.id]} alt="" /> : <div className="playtest-note-picture" />}
           <p className={note.text ? "playtest-note-text" : "playtest-note-text is-empty"}>{note.text || t("playtestNotes.drawingOnly")}</p>
           <small className="playtest-note-meta">
-            {[editedAgo(note.createdAt), note.path, ...(note.diagnostics?.length ? [t("playtestNotes.errors", { count: note.diagnostics.length })] : [])].join(" · ")}
+            {[editedAgo(note.createdAt), note.path, ...(note.frameTime ? [t("playtestNotes.rewound", { seconds: Math.abs(note.frameTime).toFixed(1) })] : []), ...(note.diagnostics?.length ? [t("playtestNotes.errors", { count: note.diagnostics.length })] : [])].join(" · ")}
           </small>
           <div className="playtest-note-actions">
             <Button size="sm" disabled={busy} icon={<MessageSquarePlus size="sm" />} onClick={() => void send([note])}>{t("playtestNotes.send")}</Button>

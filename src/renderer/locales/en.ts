@@ -161,6 +161,7 @@ const en = {
     delete: "Delete note",
     drawingOnly: "A drawing only",
     errors: "{{count}} errors",
+    rewound: "rewound {{seconds}} s",
   },
   gameTuning: {
     title: "Tune the game",

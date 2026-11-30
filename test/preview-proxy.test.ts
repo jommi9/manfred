@@ -251,6 +251,7 @@ describe("preview content isolation", () => {
     expect(script).toContain("if (state.sketch === 'note') setSketching('drawing', false, false);");
     expect(script).toContain("window.requestAnimationFrame = function (callback) {");
     expect(script).toContain("if (event.code !== 'F1' || !event.isTrusted) return;");
+    expect(script).toContain("if (sketch || frozen || document.hidden || now < rewindDue || context.source === 'playtest') return;");
   });
   it("pushes static reloads immediately and replaces or closes document streams", async () => {
     const server = createServer((_incoming, outgoing) =>

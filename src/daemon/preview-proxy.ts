@@ -855,7 +855,10 @@ const heldFrames = new Map();
 window.requestAnimationFrame = function (callback) {
   const id = nativeFrame((time) => {
     if (frozen) heldFrames.set(id, callback);
-    else callback(time);
+    else {
+      callback(time);
+      recordRewind();
+    }
   });
   return id;
 };
@@ -868,11 +871,52 @@ const SKETCH_MAX_SIDE = 1600;
 const NOTE_LABELS = /^zh/i.test(navigator.language || '') ? {
   pen: '画笔', arrow: '箭头', box: '方框', undo: '撤销', placeholder: '哪里不对劲，或者一个想法……', save: '保存笔记', attach: '附加到对话',
   hint: '回车保存笔记，游戏继续 · 1 画笔 · 2 箭头 · 3 方框 · Z 撤销 · Esc 取消', hintAsked: '回车把它附加到对话 · 1 画笔 · 2 箭头 · 3 方框 · Z 撤销 · Esc 取消',
-  saved: '笔记已保存', attached: '已附加到对话',
+  saved: '笔记已保存', attached: '已附加到对话', rewind: '回放', now: '现在',
+  rewindHint: '← → 回放最后几秒',
 } : {
   pen: 'Pen', arrow: 'Arrow', box: 'Box', undo: 'Undo', placeholder: 'What feels off, or an idea…', save: 'Save note', attach: 'Attach to chat',
   hint: 'Enter saves the note and the game goes on · 1 pen · 2 arrow · 3 box · Z undo · Esc cancels', hintAsked: 'Enter attaches it to the chat · 1 pen · 2 arrow · 3 box · Z undo · Esc cancels',
-  saved: 'Note saved', attached: 'Attached to the chat',
+  saved: 'Note saved', attached: 'Attached to the chat', rewind: 'Rewind', now: 'Now',
+  rewindHint: '← → rewinds the last seconds',
+};
+// Rewind: the last seconds of the game, a few frames a second, so a note can go back to the
+// moment it is about. Copied right after the game's own frame, like the freeze, and into a
+// few canvases that are reused, so recording costs one small copy now and then.
+const REWIND_SECONDS = 4;
+const REWIND_INTERVAL = 125;
+const REWIND_MAX_SIDE = 720;
+const REWIND_STATE_INTERVAL = 500;
+const rewindFrames = [];
+let rewindDue = 0;
+let rewindStateDue = 0;
+const recordRewind = () => {
+  const now = performance.now();
+  if (sketch || frozen || document.hidden || now < rewindDue || context.source === 'playtest') return;
+  rewindDue = now + REWIND_INTERVAL;
+  const canvases = [...document.querySelectorAll('canvas')].filter((canvas) => canvas.width && canvas.height);
+  if (!canvases.length) return;
+  const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
+  const scale = Math.min(1, REWIND_MAX_SIDE / Math.max(width, height));
+  const reused = rewindFrames.length && (rewindFrames.length >= 48 || now - rewindFrames[0].t > REWIND_SECONDS * 1000) ? rewindFrames.shift() : undefined;
+  const frame = reused?.frame || document.createElement('canvas');
+  frame.width = Math.max(1, Math.round(width * scale));
+  frame.height = Math.max(1, Math.round(height * scale));
+  const draw = frame.getContext('2d');
+  draw.fillStyle = '#000';
+  draw.fillRect(0, 0, frame.width, frame.height);
+  for (const canvas of canvases) {
+    const bounds = canvas.getBoundingClientRect();
+    if (bounds.width < 1 || bounds.height < 1) continue;
+    try { draw.drawImage(canvas, bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale); } catch {}
+  }
+  const entry = { t: now, frame, scale };
+  // The game's state, when it tells it, a couple of times a second: reading it may cost the game something.
+  if (now >= rewindStateDue) {
+    rewindStateDue = now + REWIND_STATE_INTERVAL;
+    const state = gameState();
+    if (state !== undefined) entry.state = state;
+  }
+  rewindFrames.push(entry);
 };
 let sketch;
 const sketchPoint = (event) => [event.clientX, event.clientY];
@@ -973,7 +1017,8 @@ const CARD_STYLE = ':host{all:initial;cursor:auto}.card{box-sizing:border-box;wi
   + 'button{all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.09);font:inherit;color:inherit}button:hover{background:rgba(255,255,255,.18)}'
   + 'button.on{background:' + SKETCH_COLOR + ';color:#fff}button.save{background:#fff;color:#111;font-weight:600}'
   + 'textarea{box-sizing:border-box;width:100%;resize:none;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(0,0,0,.35);color:inherit;font:inherit;padding:7px 9px;outline:none}textarea:focus{border-color:' + SKETCH_COLOR + '}'
-  + '.hint{margin-top:6px;font-size:11.5px;opacity:.65}';
+  + '.hint{margin-top:6px;font-size:11.5px;opacity:.65}'
+  + '.rewind span{opacity:.75}.rewind input{flex:1;accent-color:' + SKETCH_COLOR + '}.rewind .when{min-width:52px;text-align:right;font-variant-numeric:tabular-nums;opacity:1}';
 const makeNoteCard = () => {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;width:min(540px,calc(100vw - 32px))';
@@ -999,13 +1044,25 @@ const makeNoteCard = () => {
   grow.className = 'grow';
   row.append(grow);
   const save = button(NOTE_LABELS.save, 'save', () => setSketching('finish'));
+  const scrub = document.createElement('div');
+  scrub.className = 'row rewind';
+  const scrubLabel = document.createElement('span');
+  scrubLabel.textContent = NOTE_LABELS.rewind;
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.step = '1';
+  const when = document.createElement('span');
+  when.className = 'when';
+  scrub.append(scrubLabel, slider, when);
+  slider.addEventListener('input', () => setRewind(Number(slider.value)));
   const text = document.createElement('textarea');
   text.rows = 2;
   text.maxLength = 4000;
   text.placeholder = NOTE_LABELS.placeholder;
   const hint = document.createElement('div');
   hint.className = 'hint';
-  card.append(row, text, hint);
+  card.append(row, scrub, text, hint);
   root.append(style, card);
   text.addEventListener('keydown', (event) => {
     const empty = !text.value;
@@ -1014,6 +1071,7 @@ const makeNoteCard = () => {
     // Until something is written, the drawing keys work here too.
     else if (empty && (event.code === 'KeyZ' || event.key === 'Backspace') && !event.altKey) { event.preventDefault(); undoSketch(); }
     else if (empty && SKETCH_TOOLS[event.code] && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setSketchTool(SKETCH_TOOLS[event.code]); }
+    else if (empty && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); stepRewind(event.key === 'ArrowLeft' ? -1 : 1); }
   });
   for (const type of [...sketchDown, ...sketchMove, ...sketchUp, ...sketchKeys]) host.addEventListener(type, (event) => event.stopPropagation());
   return {
@@ -1022,10 +1080,34 @@ const makeNoteCard = () => {
     update: () => {
       for (const [tool, element] of tools) element.className = sketch?.tool === tool ? 'on' : '';
       save.textContent = sketch?.asked ? NOTE_LABELS.attach : NOTE_LABELS.save;
-      hint.textContent = sketch?.asked ? NOTE_LABELS.hintAsked : NOTE_LABELS.hint;
+      const frames = sketch?.rewind.length ?? 0;
+      scrub.style.display = frames ? '' : 'none';
+      slider.max = String(frames);
+      slider.value = String(sketch?.index ?? frames);
+      when.textContent = sketch && sketch.index < frames ? '−' + ((sketch.at - sketch.rewind[sketch.index].t) / 1000).toFixed(1) + ' s' : NOTE_LABELS.now;
+      hint.textContent = (sketch?.asked ? NOTE_LABELS.hintAsked : NOTE_LABELS.hint) + (frames ? ' · ' + NOTE_LABELS.rewindHint : '');
     },
   };
 };
+// An earlier frame shows over the frozen game, under the drawing; "now" shows the game itself.
+const paintRewind = () => {
+  if (!sketch) return;
+  const { view } = sketch;
+  const entry = sketch.rewind[sketch.index];
+  view.style.display = entry ? 'block' : 'none';
+  if (!entry) return;
+  const ratio = devicePixelRatio || 1;
+  view.width = Math.round(innerWidth * ratio);
+  view.height = Math.round(innerHeight * ratio);
+  view.getContext('2d').drawImage(entry.frame, 0, 0, view.width, view.height);
+};
+const setRewind = (index) => {
+  if (!sketch) return;
+  sketch.index = Math.max(0, Math.min(sketch.rewind.length, Math.round(index)));
+  paintRewind();
+  sketch.card.update();
+};
+const stepRewind = (step) => { if (sketch) setRewind(sketch.index + step); };
 const inNoteCard = (event) => !!sketch && event.composedPath().includes(sketch.card.host);
 const onSketchDown = (event) => {
   if (inNoteCard(event)) return;
@@ -1062,6 +1144,7 @@ const onSketchKey = (event) => {
   else if (event.key === 'Enter') setSketching('finish');
   else if (event.code === 'KeyZ' || event.key === 'Backspace') undoSketch();
   else if (SKETCH_TOOLS[event.code]) setSketchTool(SKETCH_TOOLS[event.code]);
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') stepRewind(event.key === 'ArrowLeft' ? -1 : 1);
 };
 const sketchDown = ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick', 'contextmenu', 'wheel'];
 const sketchMove = ['pointermove', 'mousemove', 'touchmove'];
@@ -1073,6 +1156,7 @@ const listenSketch = (method) => {
   for (const type of sketchUp) window[method](type, onSketchUp, { capture: true, passive: false });
   for (const type of sketchKeys) window[method](type, onSketchKey, true);
   window[method]('resize', paintSketch);
+  window[method]('resize', paintRewind);
 };
 const encodeFrame = (canvas) => {
   let image = canvas.toDataURL('image/jpeg', 0.85);
@@ -1085,8 +1169,13 @@ const noteReport = () => {
   const text = sketch.card.text.value.trim();
   if (!sketch.frame || (!text && !sketch.strokes.length)) return null;
   const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
-  const { frame, scale } = sketch.frame;
+  // The moment the note is about: the frozen frame, or an earlier one it was rewound to.
+  const earlier = sketch.rewind[sketch.index];
+  const { frame, scale } = earlier || sketch.frame;
+  const moment = earlier ? earlier.t : sketch.at;
   const report = { frame: encodeFrame(frame) };
+  const leadup = leadupSheet(moment, earlier ? undefined : sketch.frame.frame);
+  if (leadup) report.leadup = leadup;
   if (sketch.strokes.length) {
     const drawn = document.createElement('canvas');
     drawn.width = frame.width;
@@ -1112,9 +1201,51 @@ const noteReport = () => {
     viewport: { width, height },
     pageTime: sketch.at / 1000,
     inputs: sketch.inputs.map((entry) => ({ ...entry, t: (entry.t - sketch.at) / 1000 })),
-    ...(sketch.state !== undefined ? { state: sketch.state } : {}),
+    ...(earlier ? { frameTime: (moment - sketch.at) / 1000 } : {}),
   };
+  const state = earlier ? nearestState(moment) : sketch.state;
+  if (state !== undefined) report.note.state = state;
   return report;
+};
+// The game's state nearest a moment among the rewind frames that have one, and the freeze's.
+const nearestState = (moment) => {
+  let best;
+  for (const entry of [...sketch.rewind, { t: sketch.at, state: sketch.state }]) {
+    if (entry.state === undefined) continue;
+    if (!best || Math.abs(entry.t - moment) < Math.abs(best.t - moment)) best = entry;
+  }
+  return best?.state;
+};
+// What led up to the moment: up to 8 frames from the seconds before it, in one picture, labelled
+// with how long before the moment each was. A model reads one picture more easily than a clip.
+const LEADUP_SECONDS = 3;
+const leadupSheet = (moment, current) => {
+  const frames = sketch.rewind.filter((entry) => entry.t <= moment && moment - entry.t <= LEADUP_SECONDS * 1000).map((entry) => ({ t: entry.t, frame: entry.frame }));
+  if (current) frames.push({ t: moment, frame: current });
+  if (frames.length < 2) return undefined;
+  const count = Math.min(8, frames.length);
+  const picked = Array.from({ length: count }, (_, index) => frames[Math.round(index * (frames.length - 1) / (count - 1))]);
+  const columns = Math.min(4, count), rows = Math.ceil(count / columns);
+  const cellWidth = 360, cellHeight = Math.max(1, Math.round(cellWidth * Math.max(1, innerHeight) / Math.max(1, innerWidth)));
+  const sheet = document.createElement('canvas');
+  sheet.width = columns * cellWidth;
+  sheet.height = rows * cellHeight;
+  const draw = sheet.getContext('2d');
+  draw.fillStyle = '#000';
+  draw.fillRect(0, 0, sheet.width, sheet.height);
+  draw.font = '600 15px system-ui, -apple-system, sans-serif';
+  picked.forEach((entry, index) => {
+    const x = (index % columns) * cellWidth, y = Math.floor(index / columns) * cellHeight;
+    draw.drawImage(entry.frame, x, y, cellWidth, cellHeight);
+    const label = entry.t === moment ? '0 s' : '−' + ((moment - entry.t) / 1000).toFixed(1) + ' s';
+    draw.fillStyle = 'rgba(0, 0, 0, .7)';
+    draw.fillRect(x + 6, y + 6, draw.measureText(label).width + 12, 24);
+    draw.fillStyle = '#fff';
+    draw.fillText(label, x + 12, y + 23);
+    draw.strokeStyle = 'rgba(255, 255, 255, .35)';
+    draw.strokeRect(x + 0.5, y + 0.5, cellWidth - 1, cellHeight - 1);
+  });
+  return encodeFrame(sheet);
 };
 const noteToast = (text) => {
   const toast = document.createElement('div');
@@ -1149,10 +1280,13 @@ const setSketching = (state, report = false, asked = true) => {
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     const layer = document.createElement('canvas');
     layer.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483646;pointer-events:none;box-shadow:inset 0 0 0 3px ' + SKETCH_COLOR;
+    const view = document.createElement('canvas');
+    view.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483645;pointer-events:none;display:none';
     const card = makeNoteCard();
-    sketch = { layer, card, asked, tool: 'pen', strokes: [], at: performance.now(), inputs: inputLog.slice(), state: gameState() };
+    const rewind = rewindFrames.slice();
+    sketch = { layer, view, card, asked, tool: 'pen', strokes: [], at: performance.now(), inputs: inputLog.slice(), state: gameState(), rewind, index: rewind.length };
     card.update();
-    document.documentElement.append(layer, card.host);
+    document.documentElement.append(view, layer, card.host);
     document.documentElement.style.cursor = 'crosshair';
     listenSketch('addEventListener');
     focusNote();
@@ -1170,6 +1304,7 @@ const setSketching = (state, report = false, asked = true) => {
   const wasAsked = sketch.asked;
   listenSketch('removeEventListener');
   sketch.layer.remove();
+  sketch.view.remove();
   sketch.card.host.remove();
   sketch = undefined;
   document.documentElement.style.cursor = '';

@@ -15,8 +15,8 @@ import { realFolders } from "./project-layout.js";
 
 export const MAX_PLAYTEST_NOTE_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_PLAYTEST_NOTE_SIDE = 4096;
-/** The largest report a page may send: two pictures and the note. */
-export const MAX_PLAYTEST_NOTE_REPORT_BYTES = 12 * 1024 * 1024;
+/** The largest report a page may send: three pictures and the note. */
+export const MAX_PLAYTEST_NOTE_REPORT_BYTES = 16 * 1024 * 1024;
 const MAX_TEXT = 4_000;
 const MAX_SHAPES = 50;
 const MAX_POINTS = 256;
@@ -27,7 +27,9 @@ export const MAX_PLAYTEST_NOTES = 300;
 /** A page can't write notes faster than a person can. */
 const MIN_PAGE_INTERVAL_MS = 750;
 const ID = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
-const IMAGE_NAME = /^(frame|sketch)\.(jpg|png)$/;
+const IMAGE_NAME = /^(frame|sketch|leadup)\.(jpg|png)$/;
+/** How far back a note can be rewound, in seconds. */
+const MAX_REWIND_SECONDS = 30;
 
 type Project = Pick<ProjectState, "id" | "workspacePath">;
 
@@ -44,11 +46,13 @@ export interface PlaytestNoteReport {
   path: string;
   viewport: { width: number; height: number };
   pageTime: number;
+  frameTime?: number;
   shapes: PlaytestNoteShape[];
   inputs: PlaytestNoteInput[];
   state?: unknown;
   frame: PlaytestNoteImage;
   sketch?: PlaytestNoteImage;
+  leadup?: PlaytestNoteImage;
 }
 
 export class PlaytestNoteError extends Error {}
@@ -132,7 +136,9 @@ export function playtestNoteReport(value: unknown, pagePath: unknown): PlaytestN
   const note = item.note as Record<string, unknown> | undefined;
   const frame = playtestNoteImage(item.frame);
   const sketch = item.sketch === undefined ? undefined : playtestNoteImage(item.sketch);
-  if (!note || typeof note !== "object" || !frame || (item.sketch !== undefined && !sketch)) return undefined;
+  const leadup = item.leadup === undefined ? undefined : playtestNoteImage(item.leadup);
+  if (!note || typeof note !== "object" || !frame || (item.sketch !== undefined && !sketch) || (item.leadup !== undefined && !leadup)) return undefined;
+  if (note.frameTime !== undefined && (!finite(note.frameTime) || note.frameTime > 0 || note.frameTime < -MAX_REWIND_SECONDS)) return undefined;
   if (typeof note.text !== "string" || note.text.length > MAX_TEXT) return undefined;
   const viewport = note.viewport as Record<string, unknown> | undefined;
   const side = (field: unknown) => typeof field === "number" && Number.isInteger(field) && field > 0 && field <= 20_000 ? field : undefined;
@@ -155,11 +161,13 @@ export function playtestNoteReport(value: unknown, pagePath: unknown): PlaytestN
     path: typeof pagePath === "string" ? previewPagePath(pagePath.slice(0, 2_000)) : "/",
     viewport: { width, height },
     pageTime: Math.round(note.pageTime * 100) / 100,
+    ...(note.frameTime !== undefined && (note.frameTime as number) < 0 ? { frameTime: Math.round((note.frameTime as number) * 1000) / 1000 } : {}),
     shapes: shapes as PlaytestNoteShape[],
     inputs,
     ...(state !== undefined ? { state } : {}),
     frame,
     ...(sketch ? { sketch } : {}),
+    ...(leadup ? { leadup } : {}),
   };
 }
 
@@ -231,6 +239,10 @@ export class PlaytestNotes {
       images.sketch = `sketch.${extension(report.sketch)}`;
       await writeFile(path.join(folder, images.sketch), report.sketch.data);
     }
+    if (report.leadup) {
+      images.leadup = `leadup.${extension(report.leadup)}`;
+      await writeFile(path.join(folder, images.leadup), report.leadup.data);
+    }
     const note: PlaytestNote = {
       id,
       createdAt: now.toISOString(),
@@ -239,6 +251,7 @@ export class PlaytestNotes {
       path: report.path,
       viewport: report.viewport,
       pageTime: report.pageTime,
+      ...(report.frameTime !== undefined ? { frameTime: report.frameTime } : {}),
       shapes: report.shapes,
       inputs: report.inputs,
       ...(report.state !== undefined ? { state: report.state } : {}),

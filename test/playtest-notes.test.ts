@@ -77,6 +77,26 @@ describe("playtest notes", () => {
     await expect(notes.save(target, report(), { fromPage: true })).rejects.toBeInstanceOf(PlaytestNoteError);
   });
 
+  it("keeps the moment a note was rewound to and what led up to it", async () => {
+    const notes = new PlaytestNotes();
+    const target = await project();
+    const rewound = playtestNoteReport({
+      frame: { image: PNG, width: 1, height: 1 },
+      leadup: { image: PNG, width: 1, height: 1 },
+      note: { text: "Here", shapes: [], inputs: [], viewport: { width: 1, height: 1 }, pageTime: 9, frameTime: -1.23456 },
+    }, "/")!;
+    expect(rewound.frameTime).toBe(-1.235);
+    const saved = await notes.save(target, rewound, { fromPage: false });
+    expect(saved).toMatchObject({ frameTime: -1.235, images: { frame: "frame.png", leadup: "leadup.png" } });
+    expect((await notes.image(target, saved.id, "leadup.png"))?.data.subarray(1, 4).toString()).toBe("PNG");
+    const note = (frameTime: unknown) => ({ frame: { image: PNG, width: 1, height: 1 }, note: { text: "x", shapes: [], inputs: [], viewport: { width: 1, height: 1 }, pageTime: 0, frameTime } });
+    expect(playtestNoteReport(note(1), "/")).toBeUndefined();
+    expect(playtestNoteReport(note(-31), "/")).toBeUndefined();
+    expect(playtestNoteReport(note("soon"), "/")).toBeUndefined();
+    expect(playtestNoteReport(note(0), "/")).not.toHaveProperty("frameTime");
+    expect(playtestNoteReport({ ...note(-1), leadup: { image: "data:image/gif;base64,R0lG", width: 1, height: 1 } }, "/")).toBeUndefined();
+  });
+
   it("bounds what a page sends", () => {
     expect(playtestNoteReport({ frame: { image: PNG, width: 1, height: 1 }, note: { text: " ", shapes: [], inputs: [], viewport: { width: 1, height: 1 }, pageTime: 0 } }, "/")).toBeNull();
     const big = playtestNoteReport({ frame: { image: PNG, width: 1, height: 1 }, note: { text: "x", shapes: [], inputs: [], viewport: { width: 1, height: 1 }, pageTime: 0, state: { blob: "x".repeat(40_000) } } }, "/");

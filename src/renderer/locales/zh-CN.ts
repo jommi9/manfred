@@ -162,6 +162,7 @@ const zhCN: typeof en = {
     delete: "删除笔记",
     drawingOnly: "只有画",
     errors: "{{count}} 个错误",
+    rewound: "回放到 {{seconds}} 秒前",
   },
   gameTuning: {
     title: "调手感",

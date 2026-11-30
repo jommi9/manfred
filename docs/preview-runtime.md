@@ -279,6 +279,16 @@ note away and lets the game go on.
   2 an arrow and 3 a box, and Z or Backspace undoes, while nothing is written
   yet or from the card's buttons; Enter keeps the note, Shift+Enter starts a new
   line and Escape puts it away.
+- The bridge also keeps the last 4 seconds of the game: 8 frames a second, at
+  most 720 pixels on the long side, copied right after the game's own frame
+  into canvases it reuses, with the game's state twice a second when it
+  defines `window.__OHMYGAME_STATE__`. It doesn't record while a note is open,
+  while the page is hidden, or in an agent's playtest page. In a note, the
+  Rewind slider, or ← and → while nothing is written, steps back through those
+  frames; the note is then about the frame it shows, and its marks, state and
+  `frameTime` (seconds before the freeze) are from then. Each note also gets
+  `leadup.jpg`: up to 8 frames from the 3 seconds before its moment, in one
+  labelled picture, which a model reads more easily than a clip.
 - The bridge keeps the last 10 seconds of key and pointer presses, at most
   400, and when a note opens it reads `window.__OHMYGAME_STATE__()` if the game
   defines it: a small JSON value, at most 32 KB, of what matters, such as the
@@ -290,8 +300,8 @@ note away and lets the game go on.
   canvas), the presses and the state. The daemon checks the pictures are JPEG
   or PNG of at most 4 MB and 4096 pixels a side and bounds the rest, adds the
   game's errors and changed tuning values at that moment, and writes the note
-  to `.ohmygame/local/notes/<id>/` as `note.json`, `frame.jpg` and
-  `sketch.jpg` (see `PlaytestNote` in `src/shared/contracts.ts`). An agent
+  to `.ohmygame/local/notes/<id>/` as `note.json`, `frame.jpg`,
+  `sketch.jpg` and `leadup.jpg` (see `PlaytestNote` in `src/shared/contracts.ts`). An agent
   reads them there and sets `status` to `done` when it has dealt with one.
   Notes are this computer's: checkpoints, archives and builds leave them out.
   A project keeps at most 300, and a page can't write one more often than

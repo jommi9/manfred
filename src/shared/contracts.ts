@@ -544,10 +544,15 @@ export interface PlaytestNote {
   path: string;
   /** The page's size in CSS pixels. */
   viewport: { width: number; height: number };
-  /** Seconds since the page loaded. */
+  /** Seconds since the page loaded, when the game was frozen. */
   pageTime: number;
+  /**
+   * Seconds before the freeze of the moment the note is about, when the person
+   * rewound to an earlier frame; its frame, marks and state are from then.
+   */
+  frameTime?: number;
   shapes: PlaytestNoteShape[];
-  /** The last seconds of input, oldest first. */
+  /** The last seconds of input before the freeze, oldest first. */
   inputs: PlaytestNoteInput[];
   /** What the game said about itself through `window.__OHMYGAME_STATE__()`, when it defines it. */
   state?: unknown;
@@ -555,8 +560,11 @@ export interface PlaytestNote {
   diagnostics?: import("./preview-diagnostics.js").PreviewDiagnostic[];
   /** Tuning values that differed from the saved ones at the time. */
   tuning?: Record<string, import("./game-tuning.js").GameTuningScalar>;
-  /** Image files beside the note. */
-  images: { frame: string; sketch?: string };
+  /**
+   * Image files beside the note: the frame, the frame with the drawing, and
+   * up to 8 frames from the seconds before it in one picture.
+   */
+  images: { frame: string; sketch?: string; leadup?: string };
 }
 
 /**
