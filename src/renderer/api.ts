@@ -2074,6 +2074,10 @@ export function updatePlaytestNote(projectId: string, noteId: string, changes: {
 export async function deletePlaytestNote(projectId: string, noteId: string): Promise<void> {
   await request(`/projects/${projectId}/notes/${encodeURIComponent(noteId)}`, { method: "DELETE" });
 }
+/** Puts the game in one page back at a note's moment. */
+export async function playPlaytestNote(projectId: string, noteId: string, client: string): Promise<void> {
+  await request(`/projects/${projectId}/notes/${encodeURIComponent(noteId)}/play`, { method: "POST", body: JSON.stringify({ client }) });
+}
 /** Whether a note the editor asked for still waits for its next message; true only once. */
 export async function takePlaytestNoteForChat(projectId: string, noteId: string): Promise<boolean> {
   const response = await fetch(apiUrl(`/projects/${projectId}/notes/${encodeURIComponent(noteId)}/chat`), { method: "POST", headers: runtimeHeaders() });

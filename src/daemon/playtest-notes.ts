@@ -284,6 +284,11 @@ export class PlaytestNotes {
     return notes.filter((note): note is PlaytestNote => !!note).sort((a, b) => b.id.localeCompare(a.id));
   }
 
+  async get(project: Project, id: string): Promise<PlaytestNote | undefined> {
+    if (!ID.test(id)) return undefined;
+    return this.#read(await this.#directory(project), id);
+  }
+
   async update(project: Project, id: string, changes: { status?: PlaytestNote["status"]; text?: string }): Promise<PlaytestNote | undefined> {
     if (!ID.test(id)) return undefined;
     const directory = await this.#directory(project);

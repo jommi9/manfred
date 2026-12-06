@@ -163,6 +163,9 @@ const zhCN: typeof en = {
     drawingOnly: "只有画",
     errors: "{{count}} 个错误",
     rewound: "回放到 {{seconds}} 秒前",
+    playFrom: "从这里继续玩",
+    notReplayable: "这个游戏还不会报告自己的状态，所以笔记没法让它回到当时，重新加载也会从头开始。",
+    makeReplayable: "让智能体把它做成可回放的",
   },
   gameTuning: {
     title: "调手感",

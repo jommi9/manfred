@@ -162,6 +162,9 @@ const en = {
     drawingOnly: "A drawing only",
     errors: "{{count}} errors",
     rewound: "rewound {{seconds}} s",
+    playFrom: "Play from here",
+    notReplayable: "This game doesn't say its state yet, so notes can't put it back at their moment, and reloads start it over.",
+    makeReplayable: "Ask the agent to make it replayable",
   },
   gameTuning: {
     title: "Tune the game",

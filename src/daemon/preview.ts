@@ -195,6 +195,12 @@ export class PreviewManager {
     return true;
   }
 
+  /** Asks one preview page's game to go back to a state it reported; false when it isn't listening. */
+  restore(project: ProjectState, client: string, state: unknown): boolean {
+    const proxy = this.#proxies.get(project.id);
+    return !!proxy && project.preview.status === "ready" && proxy.restore(client, state);
+  }
+
   /** Starts, finishes or puts away sketching in one preview page; false when no preview is running. */
   setSketching(project: ProjectState, client: string, state: PreviewSketchState): boolean {
     const proxy = this.#proxies.get(project.id);

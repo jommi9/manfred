@@ -33,6 +33,8 @@ export interface PreviewProxy {
   setPicking(client: string, active: boolean): void;
   /** Freezes a page's game for drawing on, attaches what is drawn, or puts the drawing away. */
   setSketching(client: string, state: PreviewSketchState): void;
+  /** Asks one page's game to go back to a state it reported; false when the page isn't listening. */
+  restore(client: string, state: unknown): boolean;
   /** The values the person's pages of the game should use; AI tests keep what is saved. */
   setTuning(values: Record<string, GameTuningScalar>): void;
   /** The gamepad map the person's pages press keys with; AI tests get none. */
@@ -538,6 +540,13 @@ export async function createPreviewProxy(
       const stream = document === undefined ? undefined : reloadStreams.get(document);
       stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, pick: active })}\n\n`);
     },
+    restore: (client, state) => {
+      const document = clients.get(client);
+      const stream = document === undefined || documents.get(document)?.playtest ? undefined : reloadStreams.get(document);
+      if (!stream) return false;
+      stream.write(`data: ${JSON.stringify({ reload: reloadRevision, restore: state })}\n\n`);
+      return true;
+    },
     setSketching: (client, state) => {
       // A note for the notes alone, as if F1 was pressed in the page: nothing waits for it here.
       if (state === "note" || state === "off") sketching.delete(client);
@@ -750,7 +759,7 @@ const send = (message, url = endpoint) => {
     const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...message, path: path() }) });
     if (!response.ok) return;
     const state = await response.json();
-    if (revision !== undefined && revision !== state.reload) location.reload();
+    if (revision !== undefined && revision !== state.reload) reloadKeepingPlace();
     revision = state.reload;
   }).catch(() => {});
   return pending;
@@ -872,12 +881,14 @@ const NOTE_LABELS = /^zh/i.test(navigator.language || '') ? {
   pen: '画笔', arrow: '箭头', box: '方框', undo: '撤销', placeholder: '哪里不对劲，或者一个想法……', save: '保存笔记', attach: '附加到对话',
   hint: '回车保存笔记，游戏继续 · 1 画笔 · 2 箭头 · 3 方框 · Z 撤销 · Esc 取消', hintAsked: '回车把它附加到对话 · 1 画笔 · 2 箭头 · 3 方框 · Z 撤销 · Esc 取消',
   saved: '笔记已保存', attached: '已附加到对话', rewind: '回放', now: '现在',
-  rewindHint: '← → 回放最后几秒',
+  rewindHint: '← → 回放最后几秒', playFrom: '从这里继续玩', restored: '回到了刚才的位置',
+  cantRestore: '这个游戏还不能回到某个时刻', restoreFailed: '没能回到那个时刻',
 } : {
   pen: 'Pen', arrow: 'Arrow', box: 'Box', undo: 'Undo', placeholder: 'What feels off, or an idea…', save: 'Save note', attach: 'Attach to chat',
   hint: 'Enter saves the note and the game goes on · 1 pen · 2 arrow · 3 box · Z undo · Esc cancels', hintAsked: 'Enter attaches it to the chat · 1 pen · 2 arrow · 3 box · Z undo · Esc cancels',
   saved: 'Note saved', attached: 'Attached to the chat', rewind: 'Rewind', now: 'Now',
-  rewindHint: '← → rewinds the last seconds',
+  rewindHint: '← → rewinds the last seconds', playFrom: 'Play from here', restored: 'Back where you were',
+  cantRestore: "This game can't go back to a moment yet", restoreFailed: "Couldn't go back to that moment",
 };
 // Rewind: the last seconds of the game, a few frames a second, so a note can go back to the
 // moment it is about. Copied right after the game's own frame, like the freeze, and into a
@@ -1043,6 +1054,7 @@ const makeNoteCard = () => {
   const grow = document.createElement('span');
   grow.className = 'grow';
   row.append(grow);
+  const playFrom = button(NOTE_LABELS.playFrom, '', playFromHere);
   const save = button(NOTE_LABELS.save, 'save', () => setSketching('finish'));
   const scrub = document.createElement('div');
   scrub.className = 'row rewind';
@@ -1084,6 +1096,7 @@ const makeNoteCard = () => {
       scrub.style.display = frames ? '' : 'none';
       slider.max = String(frames);
       slider.value = String(sketch?.index ?? frames);
+      playFrom.style.display = sketch && sketch.index < frames && typeof window.__OHMYGAME_RESTORE__ === 'function' && nearestState(sketch.rewind[sketch.index].t) !== undefined ? '' : 'none';
       when.textContent = sketch && sketch.index < frames ? '−' + ((sketch.at - sketch.rewind[sketch.index].t) / 1000).toFixed(1) + ' s' : NOTE_LABELS.now;
       hint.textContent = (sketch?.asked ? NOTE_LABELS.hintAsked : NOTE_LABELS.hint) + (frames ? ' · ' + NOTE_LABELS.rewindHint : '');
     },
@@ -1255,6 +1268,58 @@ const noteToast = (text) => {
   setTimeout(() => { toast.style.opacity = '0'; }, 1100);
   setTimeout(() => toast.remove(), 1500);
 };
+// Keeping the person's place: a game that defines window.__OHMYGAME_RESTORE__(state) beside
+// __OHMYGAME_STATE__ comes back where it was after a reload for new code or F5 in the game, and
+// can go back to a note's moment. Shift+F5 and the editor's refresh start it fresh.
+const KEEP_KEY = 'ohmygame:keep-place';
+const KEEP_SECONDS = 60;
+const keepPlace = () => {
+  const state = context.source === 'playtest' ? undefined : gameState();
+  try {
+    if (state === undefined) sessionStorage.removeItem(KEEP_KEY);
+    else sessionStorage.setItem(KEEP_KEY, JSON.stringify({ at: Date.now(), path: location.pathname, state }));
+  } catch {}
+};
+const reloadKeepingPlace = () => {
+  keepPlace();
+  location.reload();
+};
+const restoreGame = (state, quiet = false) => {
+  const restore = window.__OHMYGAME_RESTORE__;
+  if (typeof restore !== 'function') {
+    if (!quiet) noteToast(NOTE_LABELS.cantRestore);
+    return;
+  }
+  try {
+    Promise.resolve(restore(state)).then(() => noteToast(NOTE_LABELS.restored), () => noteToast(NOTE_LABELS.restoreFailed));
+  } catch {
+    noteToast(NOTE_LABELS.restoreFailed);
+  }
+};
+// After a reload that kept the place, the game may define its hook only once it has loaded.
+const resumePlace = () => {
+  let kept;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(KEEP_KEY) || 'null');
+    sessionStorage.removeItem(KEEP_KEY);
+  } catch {}
+  if (!kept || kept.path !== location.pathname || Date.now() - kept.at > KEEP_SECONDS * 1000) return;
+  const started = Date.now();
+  const wait = setInterval(() => {
+    if (typeof window.__OHMYGAME_RESTORE__ === 'function') {
+      clearInterval(wait);
+      restoreGame(kept.state, true);
+    } else if (Date.now() - started > 15_000) clearInterval(wait);
+  }, 100);
+};
+resumePlace();
+// From the note card: keep the note, if it says anything, and play on from the moment it shows.
+const playFromHere = () => {
+  if (!sketch || sketch.index >= sketch.rewind.length) return;
+  const state = nearestState(sketch.rewind[sketch.index].t);
+  setSketching('finish');
+  if (state !== undefined) restoreGame(state);
+};
 const releaseFrames = () => {
   frozen = false;
   const waiting = [...heldFrames.values()];
@@ -1312,9 +1377,18 @@ const setSketching = (state, report = false, asked = true) => {
   if (finished || (wasAsked && (state === 'finish' || report))) send({ type: 'sketch', sketch: finished }, endpoint + '&sketch=1');
   if (finished) noteToast(wasAsked ? NOTE_LABELS.attached : NOTE_LABELS.saved);
 };
-// F1 leaves a note without leaving the game.
+// F1 leaves a note without leaving the game; F5 reloads it and keeps the person's place.
 window.addEventListener('keydown', (event) => {
-  if (event.code !== 'F1' || !event.isTrusted) return;
+  if (!event.isTrusted) return;
+  if (event.code === 'F5' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    swallow(event);
+    if (event.shiftKey) {
+      try { sessionStorage.removeItem(KEEP_KEY); } catch {}
+      location.reload();
+    } else reloadKeepingPlace();
+    return;
+  }
+  if (event.code !== 'F1') return;
   swallow(event);
   if (!sketch) setSketching('drawing', false, false);
 }, true);
@@ -1414,13 +1488,14 @@ const connectReload = () => {
   reloadEvents.onopen = () => { tuningReported = false; };
   reloadEvents.onmessage = (event) => {
     const state = JSON.parse(event.data);
-    if (revision !== undefined && revision !== state.reload) location.reload();
+    if (revision !== undefined && revision !== state.reload) reloadKeepingPlace();
     revision = state.reload;
     if (typeof state.pick === 'boolean') setPicking(state.pick);
     if (state.sketch === 'note') setSketching('drawing', false, false);
     else if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);
+    if (state.restore !== undefined) restoreGame(state.restore);
   };
 };
 connectReload();
@@ -1436,6 +1511,7 @@ if (document.querySelector('script[src*="/@vite/client"]')) {
     const hot = createHotContext(${JSON.stringify(BRIDGE_PATH)});
     hot.on('vite:error', (event) => send({ type: 'diagnostic', diagnostic: { kind: 'compile', message: text(event.err) } }));
     hot.on('vite:afterUpdate', () => send({ type: 'diagnostic', diagnostic: null }));
+    hot.on('vite:beforeFullReload', keepPlace);
   }).catch(() => {});
 }
 };

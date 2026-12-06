@@ -319,6 +319,27 @@ note away and lets the game go on.
 - HTML drawn over the game, such as a menu, isn't in the copy; the person's
   drawing is. Input the gamepad map presses for the person isn't in the presses.
 
+#### Going back to a moment
+
+A game that defines `window.__OHMYGAME_RESTORE__ = (state) => ...` beside
+`__OHMYGAME_STATE__` can be put back in a state it reported; the function may
+return a promise. Neither is required, and the Notes panel offers to ask the
+agent to add both when no note has a state.
+
+- **From a note.** `POST /projects/:id/notes/:noteId/play` (`{ client }`) sends
+  the note's state to that page over its refresh stream (never to an agent's
+  playtest page), and the bridge passes it to the hook. In an open note that
+  is rewound, *Play from here* keeps the note if it says anything and plays on
+  from the state nearest the frame it shows.
+- **Across reloads.** Before a reload for new code (the proxy's reload
+  revision, or Vite's `vite:beforeFullReload`) and on F5 in the game, the bridge
+  keeps the state in the page's `sessionStorage`. After the page loads again it
+  waits up to 15 seconds for the hook and restores it, if it was kept less
+  than a minute ago on the same path. Shift+F5 in the game and the editor's
+  refresh start the game over. Hot updates that don't reload the page keep the
+  game as it is anyway.
+- The page says whether going back worked, failed or isn't possible yet.
+
 ## Native plugin preview
 
 A plugin project type with `preview: "native"`, such as

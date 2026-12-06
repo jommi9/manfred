@@ -57,7 +57,7 @@ import { isProjectDataPath, isProjectMediaPath } from "../shared/project-layout.
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { GameTuningPanel } from "./game-tuning-panel.js";
 import { PlaytestNotesPanel } from "./playtest-notes-panel.js";
-import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewSketching, listPlaytestNotes, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
 import { captureElementImage } from "./page-capture.js";
 import { AssetThumbnail, WorkspaceAssetDialog, assetSortDetail, fileExtension, fileName, filterAssets, hasMediaType, libraryAssetOriginLabel, mediaTypeLabel, type BrowsableAsset, type MediaFilter, type ProjectAssetFilters } from "./asset-browser.js";
 import { sortAssets, type AssetSort } from "./asset-sort.js";
@@ -533,7 +533,8 @@ export function CodingWorkspace({
             </ErrorBoundary>
             {picking ? <span className="preview-pick-hint" role="status">{t("workspace.pickHint")}</span> : null}
             {notesOpen && project ? <PlaytestNotesPanel projectId={project.id} revision={notesRevision + workspaceRevision}
-              onSend={async (notes) => { await onSendNotes?.(notes); }} onClose={() => setNotesOpen(false)} /> : null}
+              onSend={async (notes) => { await onSendNotes?.(notes); }} onAskAgent={onAskAgent}
+              onPlay={notesReady ? (note) => playPlaytestNote(project.id, note.id, gameClient) : undefined} onClose={() => setNotesOpen(false)} /> : null}
             {tuningOpen && project && !buildsWebPreview(project) ? <GameTuningPanel projectId={project.id} previewReady={preview?.status === "ready"} announced={gameTuning} revision={workspaceRevision} onAskAgent={onAskAgent} onClose={() => setTuningOpen(false)} /> : null}
           </div>
         ) : null}

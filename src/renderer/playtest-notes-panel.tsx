@@ -4,7 +4,7 @@ import { PLAYTEST_NOTES_DIRECTORY } from "../shared/project-layout.js";
 import { editedAgo } from "./app-sidebar.js";
 import { deletePlaytestNote, fetchPlaytestNoteImage, listPlaytestNotes, updatePlaytestNote } from "./api.js";
 import { t } from "./i18n.js";
-import { CircleCheck, ClipboardList, MessageSquarePlus, RotateCcw, Trash2, X } from "./icons.js";
+import { CircleCheck, ClipboardList, MessageSquarePlus, Play, RotateCcw, Trash2, X } from "./icons.js";
 import { Alert, Button, Empty, IconButton, SegmentedControl } from "./ui/index.js";
 
 /** Pictures a message carries at most when notes are sent together. */
@@ -15,6 +15,9 @@ const MAX_THUMBNAILS = 40;
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
+
+/** What the agent is asked so that notes can put the game back at their moment. */
+export const REPLAYABLE_PROMPT = "Make this game replayable from playtest notes. Define window.__OHMYGAME_STATE__ = () => a small plain JSON object (under 32 KB) with everything needed to put the game back at this moment: the level or scene, the player's position, velocity, orientation and mode, the camera, score, timers, and the random seed if there is one. Define window.__OHMYGAME_RESTORE__ = (state) => puts the running game in that state without reloading; it may return a promise and must cope with a state from an older version of the game. Normal gameplay must not depend on either. Then check it with game_use: read the state, play on, restore it, and confirm the game is back where it was.";
 
 /**
  * What the agent reads when notes are sent: each note's words and where its
@@ -43,11 +46,14 @@ export function playtestNotesPrompt(notes: readonly PlaytestNote[], pictures: nu
  * Sits beside the game like the Tune panel. Notes are left in the game with F1
  * (or the Sketch button) and wait here until the person sends them to the chat.
  */
-export function PlaytestNotesPanel({ projectId, revision, onSend, onClose }: {
+export function PlaytestNotesPanel({ projectId, revision, onSend, onPlay, onAskAgent, onClose }: {
   projectId: string;
   /** Changes when a note was left, changed elsewhere, or an agent finished. */
   revision: number;
   onSend: (notes: PlaytestNote[]) => Promise<void>;
+  /** Puts the running game back at a note's moment; absent while the game isn't running. */
+  onPlay?: (note: PlaytestNote) => Promise<void>;
+  onAskAgent?: (text: string) => void;
   onClose: () => void;
 }) {
   const [notes, setNotes] = useState<PlaytestNote[]>();
@@ -107,6 +113,7 @@ export function PlaytestNotesPanel({ projectId, revision, onSend, onClose }: {
   // Oldest first, as they happened.
   const send = (chosen: PlaytestNote[]) => run(() => onSend([...chosen].reverse()));
 
+  const replayable = notes?.some((note) => note.state !== undefined) ?? false;
   const open = notes?.filter((note) => note.status === "open") ?? [];
   const done = notes?.filter((note) => note.status === "done") ?? [];
   const shown = view === "open" ? open : done;
@@ -134,6 +141,7 @@ export function PlaytestNotesPanel({ projectId, revision, onSend, onClose }: {
           </small>
           <div className="playtest-note-actions">
             <Button size="sm" disabled={busy} icon={<MessageSquarePlus size="sm" />} onClick={() => void send([note])}>{t("playtestNotes.send")}</Button>
+            {note.state !== undefined && onPlay ? <IconButton size="sm" label={t("playtestNotes.playFrom")} disabled={busy} onClick={() => void run(() => onPlay(note))}><Play size="sm" /></IconButton> : null}
             {note.status === "open"
               ? <IconButton size="sm" label={t("playtestNotes.markDone")} disabled={busy} onClick={() => void setStatus(note, "done")}><CircleCheck size="sm" /></IconButton>
               : <IconButton size="sm" label={t("playtestNotes.reopen")} disabled={busy} onClick={() => void setStatus(note, "open")}><RotateCcw size="sm" /></IconButton>}
@@ -141,6 +149,10 @@ export function PlaytestNotesPanel({ projectId, revision, onSend, onClose }: {
           </div>
         </article>)}
       </div>
+      {!replayable && onAskAgent ? <footer className="game-tuning-footer">
+        <p className="game-tuning-status">{t("playtestNotes.notReplayable")}</p>
+        <div className="game-tuning-actions"><Button size="sm" variant="ghost" onClick={() => onAskAgent(REPLAYABLE_PROMPT)}>{t("playtestNotes.makeReplayable")}</Button></div>
+      </footer> : null}
     </> : null}
   </aside>;
 }

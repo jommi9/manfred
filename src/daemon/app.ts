@@ -5118,6 +5118,24 @@ export function createApp(options: AppOptions = {}) {
       return noteError(reply, error);
     }
   });
+  // Puts the game in a page back at a note's moment, when the game can say and take its state.
+  app.post<{ Params: { projectId: string; noteId: string }; Body: { client: string } }>(
+    "/projects/:projectId/notes/:noteId/play",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["client"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" } } } } },
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      try {
+        const note = await playtestNotes.get(project, request.params.noteId);
+        if (!note) return reply.code(404).send({ error: "Note not found" });
+        if (note.state === undefined) return reply.code(409).send({ error: "The game didn't say its state when this note was left." });
+        if (!previews.restore(project, request.body.client, note.state)) return reply.code(409).send({ error: "The game isn't open in that page." });
+        return reply.code(204).send();
+      } catch (error) {
+        return noteError(reply, error);
+      }
+    },
+  );
   // A note the editor asked for, handed to its next message once.
   app.post<{ Params: { projectId: string; noteId: string } }>("/projects/:projectId/notes/:noteId/chat", async (request, reply) => {
     if (!playtestNotes.takeForChat(request.params.projectId, request.params.noteId)) return reply.code(404).send({ error: "Note not waiting" });

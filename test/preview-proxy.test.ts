@@ -241,16 +241,25 @@ describe("preview content isolation", () => {
     expect((await report({ type: "sketch", sketch: { frame, note: note({ shapes: [{ kind: "circle", points: [[0, 0]] }] }) } })).status).toBe(400);
     expect((await report({ type: "sketch", sketch: { frame, note: note() } }, false)).status).toBe(400);
     expect((await report({ type: "heartbeat" })).status).toBe(400);
+    // A note's moment goes back to the page that asked, never to an agent's playtest page.
+    expect(proxy.restore("editor", { level: 2 })).toBe(true);
+    streamed = "";
+    while (!streamed.includes('"restore"')) streamed += new TextDecoder().decode((await events.read()).value);
+    expect(streamed).toContain('"restore":{"level":2}');
+    expect(proxy.restore("nobody", { level: 2 })).toBe(false);
     // An agent's playtest page leaves no notes.
     const playtestHtml = await (await fetch(`${proxy.url}/level?__ohmygame_client=agent&__ohmygame_view=playtest`)).text();
     const playtestBridge = new URL(playtestHtml.match(/src="([^"]+bridge[^"]+)"/)![1], proxy.url).href;
     await (await fetch(`${playtestBridge}&events=1`)).body!.getReader().read();
     expect((await report({ type: "sketch", sketch: { frame, note: note() } }, true, playtestBridge)).status).toBe(200);
     expect(noted).toHaveBeenCalledTimes(3);
+    expect(proxy.restore("agent", { level: 2 })).toBe(false);
     const script = await (await fetch(bridge)).text();
     expect(script).toContain("if (state.sketch === 'note') setSketching('drawing', false, false);");
     expect(script).toContain("window.requestAnimationFrame = function (callback) {");
-    expect(script).toContain("if (event.code !== 'F1' || !event.isTrusted) return;");
+    expect(script).toContain("if (event.code !== 'F1') return;");
+    expect(script).toContain("if (revision !== undefined && revision !== state.reload) reloadKeepingPlace();");
+    expect(script).toContain("hot.on('vite:beforeFullReload', keepPlace);");
     expect(script).toContain("if (sketch || frozen || document.hidden || now < rewindDue || context.source === 'playtest') return;");
   });
   it("pushes static reloads immediately and replaces or closes document streams", async () => {

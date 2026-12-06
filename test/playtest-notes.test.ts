@@ -88,6 +88,8 @@ describe("playtest notes", () => {
     expect(rewound.frameTime).toBe(-1.235);
     const saved = await notes.save(target, rewound, { fromPage: false });
     expect(saved).toMatchObject({ frameTime: -1.235, images: { frame: "frame.png", leadup: "leadup.png" } });
+    expect(await notes.get(target, saved.id)).toMatchObject({ id: saved.id, text: "Here" });
+    expect(await notes.get(target, "../x")).toBeUndefined();
     expect((await notes.image(target, saved.id, "leadup.png"))?.data.subarray(1, 4).toString()).toBe("PNG");
     const note = (frameTime: unknown) => ({ frame: { image: PNG, width: 1, height: 1 }, note: { text: "x", shapes: [], inputs: [], viewport: { width: 1, height: 1 }, pageTime: 0, frameTime } });
     expect(playtestNoteReport(note(1), "/")).toBeUndefined();
