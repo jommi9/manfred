@@ -21,6 +21,7 @@ import { WebSearchSettingsPanel } from "./web-search-settings.js";
 import { NetworkSettingsPanel } from "./network-settings.js";
 import { ExternalAgentsSettings } from "./external-agents-settings.js";
 import { readNotificationSettings, setNotificationSettings, useNotificationPermission, type NotificationSettings as NotificationPreferences } from "./agent-notifications.js";
+import { APP_NAME } from "../shared/brand.js";
 import { readLanguagePreference, setLanguagePreference, t, type LanguagePreference } from "./i18n.js";
 import { ChangelogPanel } from "./changelog-panel.js";
 import { exportDiagnostics, getProjectLocation, listPluginThemes, setProjectLocation } from "./api.js";
@@ -494,7 +495,7 @@ function AboutSettings({ onOpenNetwork, onOpenOnboarding }: { onOpenNetwork: () 
   const copyDetails = async () => {
     if (status?.type !== "error") return;
     await navigator.clipboard.writeText([
-      `OhMyGame ${version}`,
+      `${APP_NAME} ${version}`,
       `Update ${status.phase}/${status.code}`,
       status.detail,
     ].join("\n"));
@@ -507,7 +508,7 @@ function AboutSettings({ onOpenNetwork, onOpenOnboarding }: { onOpenNetwork: () 
         <div className="settings-identity">
           <span className="settings-about-logo"><BrandLogo size={44} /></span>
           <div className="settings-identity-text">
-            <strong>OhMyGame</strong>
+            <strong>{APP_NAME}</strong>
             <span className="settings-mono">v{version}</span>
           </div>
           <nav className="settings-about-links" aria-label={t("settings.about.projectLinks")}>

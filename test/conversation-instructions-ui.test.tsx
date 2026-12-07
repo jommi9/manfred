@@ -71,11 +71,11 @@ it("shows recorded prompt sections and tool summaries, copying only prompt text"
   await act(async () => root.render(<ConversationInstructionsDialog projectId="p1" conversationId="c1" onClose={vi.fn()} />));
   expect(api.getConversationInstructions).toHaveBeenCalledWith("p1", "c1");
   // OhMyGame's own part opens first; a section the app doesn't know keeps its name.
-  expect(sectionTitles()).toEqual(["OhMyGame's instructions"]);
+  expect(sectionTitles()).toEqual(["Manfred's instructions"]);
   const triggers = [...document.querySelectorAll<HTMLElement>(".conversation-instructions .ui-collapsible-trigger")];
   expect(triggers.map((trigger) => trigger.textContent)).toEqual([
     expect.stringContaining("The agent's own instructions"),
-    expect.stringContaining("OhMyGame's instructions"),
+    expect.stringContaining("Manfred's instructions"),
     expect.stringContaining("new_section"),
     expect.stringContaining("1 tool"),
   ]);
@@ -91,7 +91,7 @@ it("shows recorded prompt sections and tool summaries, copying only prompt text"
 it("says what a coding agent is told and when a conversation hasn't started", async () => {
   instructions = { kind: "coding-agent", runtime: "codex-cli", text: "Use OhMyGame's tools." };
   await act(async () => root.render(<ConversationInstructionsDialog projectId="p1" conversationId="c1" onClose={vi.fn()} />));
-  expect(document.body.textContent).toContain("shows only the instructions OhMyGame adds");
+  expect(document.body.textContent).toContain("shows only the instructions Manfred adds");
   expect(document.querySelector(".conversation-instructions pre")?.textContent).toBe("Use OhMyGame's tools.");
 
   instructions = { kind: "ohmygame", started: false, sections: [], tools: [] };

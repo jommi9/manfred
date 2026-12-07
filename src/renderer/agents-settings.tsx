@@ -9,6 +9,7 @@ import type { SettingsSection } from "./routes.js";
 import { Badge, Button, IconButton, Select } from "./ui/index.js";
 import { SettingsDetailHead, SettingsGroup, SettingsNote, SettingsRow } from "./settings-parts.js";
 import { ChatModelDefaultRow } from "./media-model-defaults.js";
+import { AGENT_NAME } from "../shared/brand.js";
 import { t } from "./i18n.js";
 import { BrandLogo } from "./brand-logo.js";
 
@@ -86,11 +87,11 @@ function AgentList({ onOpen }: { onOpen: (id: string) => void }) {
         <SettingsRow
           className="settings-agent-row"
           icon={<BrandMark />}
-          title={<>OhMyGame{settled && !defaultAgent ? <Badge tone="outline">{t("agents.default")}</Badge> : null}</>}
+          title={<>{AGENT_NAME}{settled && !defaultAgent ? <Badge tone="outline">{t("agents.default")}</Badge> : null}</>}
           description={noModels ? t("agents.ohmygameNoModels") : startsOn ? t("settings.agents.ohmygameModel", { model: startsOn.name }) : t("settings.agents.ohmygameSummary")}
           onClick={() => onOpen(OHMYGAME_AGENT)}
         >
-          <IconButton size="sm" label={t("settings.agents.manage", { name: "OhMyGame" })} onClick={() => onOpen(OHMYGAME_AGENT)}>
+          <IconButton size="sm" label={t("settings.agents.manage", { name: AGENT_NAME })} onClick={() => onOpen(OHMYGAME_AGENT)}>
             <ChevronRight size="md" />
           </IconButton>
         </SettingsRow>
@@ -133,7 +134,7 @@ function OhMyGameAgent({ onBack, onOpenSection }: {
 }) {
   return (
     <>
-      <SettingsDetailHead mark={<BrandMark size={28} />} title="OhMyGame" description={t("settings.agents.ohmygameDescription")} onBack={onBack} backLabel={t("settings.agents.back")} />
+      <SettingsDetailHead mark={<BrandMark size={28} />} title={AGENT_NAME} description={t("settings.agents.ohmygameDescription")} onBack={onBack} backLabel={t("settings.agents.back")} />
       <SettingsGroup
         title={t("settings.agents.models")}
         description={t("settings.agents.modelsHint")}

@@ -180,7 +180,7 @@ async function chooseAgent(name: string) {
 }
 async function showConnection(
   element: ReactNode,
-  agent: string | false = "OhMyGame",
+  agent: string | false = "Aineko",
 ) {
   await act(async () => root.render(element));
   if (agent) await chooseAgent(agent);
@@ -424,16 +424,16 @@ describe("first-run screens", () => {
     }
     await act(async () => root.render(<Harness />));
     expect(stepButton("welcome").getAttribute("aria-current")).toBe("step");
-    expect(container.querySelector("h1")?.textContent).toBe("Welcome to OhMyGame");
+    expect(container.querySelector("h1")?.textContent).toBe("Welcome to Manfred");
     await act(async () => stepButton("connect").click());
     expect(change).toHaveBeenLastCalledWith("connect");
     expect(container.querySelector("h1")?.textContent).toBe("Choose your AI.");
     expect(container.textContent).not.toContain("Back");
-    await chooseAgent("OhMyGame");
+    await chooseAgent("Aineko");
     await act(async () => providerButton("OpenRouter", "API key").click());
     await act(async () => stepButton("welcome").click());
     expect(change).toHaveBeenLastCalledWith("welcome");
-    expect(container.querySelector("h1")?.textContent).toBe("Welcome to OhMyGame");
+    expect(container.querySelector("h1")?.textContent).toBe("Welcome to Manfred");
     expect(api.cancelModelAuth).toHaveBeenCalledWith("operation");
     await act(async () => stepButton("connect").click());
     expect(container.querySelector("h1")?.textContent).toBe("Choose your AI.");
@@ -452,7 +452,7 @@ describe("first-run screens", () => {
     expect(container.querySelector('[role="radio"]')).toBeNull();
     // Only the welcome and the way on: nothing about settings it leaves alone.
     expect(container.querySelector(".onboarding-content")?.textContent).toBe(
-      "Welcome to OhMyGameDescribe a game, and watch it come together.",
+      "Welcome to ManfredDescribe a game, and watch it come together.",
     );
     expect(button("Get started").disabled).toBe(false);
   });
@@ -1407,7 +1407,7 @@ describe("three-step setup with coding agents", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       ),
     );
-    await chooseAgent("OhMyGame");
+    await chooseAgent("Aineko");
     expect(container.querySelector(".onboarding-picker")).not.toBeNull();
     expect(container.querySelector(".onboarding-ready")?.textContent).toContain(
       "Chat",
@@ -1420,7 +1420,7 @@ describe("three-step setup with coding agents", () => {
     expect(container.querySelector(".onboarding-ready")?.textContent).toContain(
       "Second native model",
     );
-    await chooseAgent("OhMyGame");
+    await chooseAgent("Aineko");
     expect(api.updateAgentDefaults).not.toHaveBeenCalled();
     await act(async () => button("Next").click());
     expect(api.updateAgentDefaults).toHaveBeenCalledWith({
@@ -1473,7 +1473,7 @@ describe("three-step setup with coding agents", () => {
     expect(container.querySelector(".onboarding-picker")).toBeNull();
     expect(api.updateAgentRuntime).not.toHaveBeenCalled();
     expect(api.updateAgentDefaults).not.toHaveBeenCalled();
-    await chooseAgent("OhMyGame");
+    await chooseAgent("Aineko");
     expect(button("Next").disabled).toBe(false);
   });
 
@@ -1593,8 +1593,8 @@ describe("built-in agent", () => {
       <Onboarding step="connect" onStepChange={vi.fn()} onFinish={vi.fn()} />,
       false,
     );
-    const row = container.querySelector('[aria-label="OhMyGame"]')!;
-    expect(row.textContent).toBe("OhMyGameBuilt in");
+    const row = container.querySelector('[aria-label="Aineko"]')!;
+    expect(row.textContent).toBe("AinekoBuilt in");
     expect(row.querySelector('[role="switch"]')).toBeNull();
     expect(row.getAttribute("aria-pressed")).toBe("true");
     expect(button("Next").disabled).toBe(true);
@@ -1630,7 +1630,7 @@ describe("built-in agent", () => {
     await showConnection(
       <Onboarding step="connect" onStepChange={vi.fn()} onFinish={vi.fn()} />,
     );
-    await chooseAgent("OhMyGame");
+    await chooseAgent("Aineko");
     expect(api.updateAgentDefaults).not.toHaveBeenCalled();
     await act(async () => button("Next").click());
     expect(api.updateAgentDefaults).toHaveBeenCalledWith({
@@ -1638,7 +1638,7 @@ describe("built-in agent", () => {
       reasoningLevel: "off",
     });
     expect(api.updateAgentRuntime).not.toHaveBeenCalled();
-    expect(agentButton("OhMyGame").getAttribute("aria-pressed")).toBe("true");
+    expect(agentButton("Aineko").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".onboarding-picker")).not.toBeNull();
     const modelLine = container.querySelector(".onboarding-ready")!;
     expect(modelLine.textContent).toContain("Chat");
@@ -1676,7 +1676,7 @@ describe("onboarding interactions", () => {
       <Onboarding step="connect" onStepChange={vi.fn()} onFinish={vi.fn()} />,
       false,
     );
-    expect(agentButton("OhMyGame").getAttribute("aria-pressed")).toBe("true");
+    expect(agentButton("Aineko").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".onboarding-picker")).not.toBeNull();
     expect(container.querySelector(".onboarding-ready")?.textContent).toContain(
       "My model",
@@ -1691,7 +1691,7 @@ describe("onboarding interactions", () => {
       ),
     ).toEqual(["Codex"]);
     expect(button("Next").disabled).toBe(true);
-    await chooseAgent("OhMyGame");
+    await chooseAgent("Aineko");
     expect(container.querySelector(".onboarding-ready")?.textContent).toContain(
       "My model",
     );

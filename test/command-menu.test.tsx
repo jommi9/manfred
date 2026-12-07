@@ -158,7 +158,7 @@ it("sends the application menu's labels in the app's language", async () => {
   await i18next.changeLanguage("zh-CN");
   try {
     sendApplicationMenuLabels();
-    expect(setLabels).toHaveBeenCalledWith(expect.objectContaining({ file: "文件", undo: "撤销", quitMac: "退出 OhMyGame" }));
+    expect(setLabels).toHaveBeenCalledWith(expect.objectContaining({ file: "文件", undo: "撤销", quitMac: "退出 Manfred" }));
   } finally {
     await i18next.changeLanguage("en");
   }

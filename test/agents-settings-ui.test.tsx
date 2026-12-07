@@ -146,15 +146,15 @@ it("lists OhMyGame's own agent with its default model above the coding agent CLI
   await render({ onOpen });
   const names = [...host.querySelectorAll(".settings-row")].map(nameOf);
   // Other agents come from plugins, which the last row leads to.
-  expect(names).toEqual(["OhMyGame", "Claude Code", "Codex", "More coding agents", "Automatically use recommended answers", "Agent instructions"]);
+  expect(names).toEqual(["Aineko", "Claude Code", "Codex", "More coding agents", "Automatically use recommended answers", "Agent instructions"]);
   await act(async () => [...row("More coding agents")!.querySelectorAll("button")].find((button) => button.textContent === "Browse plugins")!.click());
   expect(window.location.hash).toBe("#/plugins?tab=discover");
-  expect(row("OhMyGame")!.textContent).toContain("now GPT-5");
-  expect(row("OhMyGame")!.querySelector(".ui-badge")?.textContent).toBe("Default");
+  expect(row("Aineko")!.textContent).toContain("now GPT-5");
+  expect(row("Aineko")!.querySelector(".ui-badge")?.textContent).toBe("Default");
   expect(row("Claude Code")!.querySelector(".ui-badge")).toBeNull();
   await act(async () =>
-    row("OhMyGame")!
-      .querySelector<HTMLButtonElement>('button[aria-label="Open OhMyGame"]')!
+    row("Aineko")!
+      .querySelector<HTMLButtonElement>('button[aria-label="Open Aineko"]')!
       .click(),
   );
   expect(onOpen).toHaveBeenCalledWith("ohmygame");
@@ -170,7 +170,7 @@ it("gives OhMyGame's own agent a page that chooses the model new conversations s
   const onOpenSection = vi.fn();
   const onBack = vi.fn();
   await render({ agent: "ohmygame", onOpenSection, onBack });
-  expect(host.querySelector(".settings-detail-head h1")?.textContent).toBe("OhMyGame");
+  expect(host.querySelector(".settings-detail-head h1")?.textContent).toBe("Aineko");
   // Only the chat model: plugins and the MCP server have pages of their own.
   expect([...host.querySelectorAll(".settings-row")].map(nameOf)).toEqual(["Chat model"]);
   const picker = row("Chat model")!.querySelector<HTMLButtonElement>('[role="combobox"]')!;
@@ -200,7 +200,7 @@ it("marks the CLI new conversations start with and opens its settings", async ()
   };
   const onOpen = vi.fn();
   await render({ onOpen });
-  expect(row("OhMyGame")!.querySelector(".ui-badge")).toBeNull();
+  expect(row("Aineko")!.querySelector(".ui-badge")).toBeNull();
   expect(row("Claude Code")!.querySelector(".ui-badge")?.textContent).toBe(
     "Default",
   );
@@ -219,13 +219,13 @@ it("waits for a CLI still listing its models before marking OhMyGame as the defa
     defaultReasoningLevel: "medium",
   };
   await render();
-  expect(row("OhMyGame")!.querySelector(".ui-badge")).toBeNull();
+  expect(row("Aineko")!.querySelector(".ui-badge")).toBeNull();
 });
 
 it("asks for a provider when OhMyGame has no models", async () => {
   catalog = { models: [sonnet], defaultReasoningLevel: "medium" };
   await render();
-  expect(row("OhMyGame")!.textContent).toContain(
+  expect(row("Aineko")!.textContent).toContain(
     "No models yet. Connect a provider in Providers.",
   );
 });

@@ -1,5 +1,6 @@
 import i18next, { type ParseKeys } from "i18next";
 import { createElement, Fragment, type ReactNode } from "react";
+import { brandedMessages } from "../shared/brand.js";
 import en from "./locales/en.js";
 import zhCN from "./locales/zh-CN.js";
 
@@ -59,7 +60,7 @@ export const language = resolveLanguage(
 void i18next.init({
   lng: language,
   fallbackLng: "en",
-  resources: { en: { translation: en }, "zh-CN": { translation: zhCN } },
+  resources: { en: { translation: brandedMessages(en) }, "zh-CN": { translation: brandedMessages(zhCN) } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });

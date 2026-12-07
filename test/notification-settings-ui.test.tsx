@@ -127,7 +127,7 @@ it("clears the GPU fallback before offering to restart with hardware acceleratio
     expect(gpuFallback.set).not.toHaveBeenCalled();
     await act(async () => button("Turn back on").click());
     expect(gpuFallback.set).toHaveBeenCalledWith(false);
-    expect(container.textContent).toContain("Hardware acceleration returns after OhMyGame restarts.");
+    expect(container.textContent).toContain("Hardware acceleration returns after Manfred restarts.");
     expect(restartApp).not.toHaveBeenCalled();
     await act(async () => button("Restart now").click());
     expect(restartApp).toHaveBeenCalledOnce();

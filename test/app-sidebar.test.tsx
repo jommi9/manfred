@@ -303,12 +303,12 @@ it("leads the signed-out menu with sign in and keeps settings and about", async 
     sidebar().querySelector<HTMLButtonElement>(".sidebar-account")!;
   expect(account.textContent).toBe("Sign in");
   await act(async () => account.click());
-  expect(menuLabels()).toEqual(["Sign in", "Settings", "About OhMyGame"]);
+  expect(menuLabels()).toEqual(["Sign in", "Settings", "About Manfred"]);
   await act(async () => document.querySelector<HTMLButtonElement>(".ui-menu-item")!.click());
   expect(auth.openSignIn).toHaveBeenCalledOnce();
 
   await act(async () => account.click());
-  await act(async () => button("About OhMyGame")!.click());
+  await act(async () => button("About Manfred")!.click());
   expect(window.location.hash).toBe("#/settings/about");
 });
 
@@ -327,7 +327,7 @@ it("opens settings, account and my games from the signed-in menu", async () => {
     "Settings",
     "Account",
     "My games",
-    "About OhMyGame",
+    "About Manfred",
   ]);
   await act(async () => button("Account")!.click());
   expect(window.location.hash).toBe("#/settings/account");
@@ -382,7 +382,7 @@ describe("in a project", () => {
   it("keeps only the way home, the projects, search and the account", async () => {
     expect(sidebar().textContent).not.toContain("Library");
     expect(sidebar().querySelector('[aria-current="page"]')?.getAttribute("aria-label")).toBe("New Rocket");
-    await act(async () => button("OhMyGame home")!.click());
+    await act(async () => button("Manfred home")!.click());
     expect(onLeave).toHaveBeenCalledOnce();
     expect(onNavigate).toHaveBeenCalledWith("home");
     // Another project opens once this one has saved.

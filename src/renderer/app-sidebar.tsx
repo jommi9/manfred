@@ -43,6 +43,7 @@ import { UserAvatar } from "./user-avatar.js";
 import { attentionLabel, ProjectAttentionMark, useProjectAttention } from "./project-attention.js";
 import { moveSidebarProject, PROJECT_COUNTS, publishSidebarProjects, setVisibleProjects, shownProjects, useSidebarProjectList, type VisibleProjects } from "./sidebar-projects.js";
 import type { ConversationSummary, ProjectState } from "../shared/contracts.js";
+import { APP_NAME } from "../shared/brand.js";
 import { language, t } from "./i18n.js";
 import { openCommandMenu, shortcut, shortcutKeys } from "./command-menu.js";
 import "./app-sidebar.css";
@@ -348,7 +349,7 @@ export function AppSidebar({ active, onNavigate }: { active?: SidebarActive; onN
         <div className="sidebar-head">
           <button type="button" className="sidebar-brand" aria-label={t("sidebar.brandHome")} onClick={() => onNavigate("home")}>
             {/* Collapsed, the logo stands alone above the project icons, at their size as in a project's rail. */}
-            <BrandLogo size={collapsed ? 32 : 22} /><span>OhMyGame</span>
+            <BrandLogo size={collapsed ? 32 : 22} /><span>{APP_NAME}</span>
           </button>
           {mac || collapsed ? null : toggleButton}
         </div>

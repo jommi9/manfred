@@ -192,14 +192,14 @@ it("tells macOS that the app reopens by itself, and how to update one macOS runs
   Object.defineProperty(window, "ohMyGameDesktop", { configurable: true, value: { platform: "darwin", updates } });
   updates.state.mockResolvedValue({ currentVersion: "1.0.0", status: { type: "installing", version: "1.1.0" } } satisfies DesktopUpdateState);
   await act(async () => root.render(<SettingsPage section="about" onNavigate={() => {}} onSectionChange={() => {}} />));
-  await vi.waitFor(() => expect(container.textContent).toContain("OhMyGame closes and reopens by itself in about a minute"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Manfred closes and reopens by itself in about a minute"));
 
   const notify = updates.onState.mock.calls[0][0];
   await act(async () => notify({
     currentVersion: "1.0.0",
     status: { ...failedUpdate.status, phase: "install", code: "location", title: "English title", message: "English message", retry: "install" },
   }));
-  expect(container.textContent).toContain("Move OhMyGame to Applications to update");
+  expect(container.textContent).toContain("Move Manfred to Applications to update");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("drag it into Applications in Finder");
   expect(container.textContent).not.toContain("English message");
 });

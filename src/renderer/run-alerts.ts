@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { streamProjectActivity } from "./api.js";
 import { GENERAL_PREFERENCES_EVENT, readGeneralPreferences } from "./general-preferences.js";
+import { APP_NAME } from "../shared/brand.js";
 import { t } from "./i18n.js";
 import { parseAppRoute } from "./routes.js";
 
@@ -50,7 +51,7 @@ function alertFinished(projectId: string, name: string | undefined, onOpen: (pro
   // The desktop main process owns system notifications, including while this window is closed.
   if (window.ohMyGameDesktop?.notifications || !preferences.runNotifications || typeof Notification === "undefined") return;
   const show = () => {
-    const notification = new Notification(name ?? "OhMyGame", { body: t("runAlerts.finished"), tag: `run:${projectId}` });
+    const notification = new Notification(name ?? APP_NAME, { body: t("runAlerts.finished"), tag: `run:${projectId}` });
     notification.onclick = () => {
       void window.ohMyGameDesktop?.focusWindow?.().catch(() => undefined);
       window.focus();

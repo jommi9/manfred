@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentNotificationPermission, AgentNotificationTarget } from "../shared/agent-notifications.js";
 import { readGeneralPreferences } from "./general-preferences.js";
+import { APP_NAME } from "../shared/brand.js";
 import { t } from "./i18n.js";
 
 const NOTIFICATIONS_STORAGE_KEY = "ohmygame:notifications";
@@ -34,7 +35,7 @@ export function sendNotificationPreferences(settings = readNotificationSettings(
   void window.ohMyGameDesktop?.notifications?.setPreferences({
     ...settings,
     text: {
-      fallbackTitle: "OhMyGame",
+      fallbackTitle: APP_NAME,
       approval: t("notifications.approval"),
       question: t("notifications.question"),
       plan: t("notifications.plan"),

@@ -102,7 +102,7 @@ it("lists the clients that used the server since OhMyGame started", async () => 
 it("shows only its switch while the server is off", async () => {
   await act(async () => root.render(<ExternalAgentsSettings />));
   expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
-  expect(host.textContent).toBe("MCP ServerLets external agents such as Claude Code and Codex use OhMyGame's projects, canvases and assets.");
+  expect(host.textContent).toBe("MCP ServerLets external agents such as Claude Code and Codex use Manfred's projects, canvases and assets.");
 });
 
 it("explains that connecting needs the desktop app", async () => {
@@ -110,7 +110,7 @@ it("explains that connecting needs the desktop app", async () => {
   delete external.launcher;
   await act(async () => root.render(<ExternalAgentsSettings />));
   expect(host.textContent).toContain(
-    "Connect agents from the OhMyGame desktop app.",
+    "Connect agents from the Manfred desktop app.",
   );
   expect(host.querySelector(".ui-code-block")).toBeNull();
 });

@@ -15,6 +15,7 @@ import {
 import { Check, Spinner, LogIn, RefreshCw } from "./icons.js";
 import { PROVIDER_ICONS } from "./provider-icons.js";
 import { useExternalLink } from "./external-link.js";
+import { AGENT_NAME } from "../shared/brand.js";
 import { t } from "./i18n.js";
 import { Button } from "./ui/index.js";
 import { useReadyRuntimeGeneration } from "./runtime-connection.js";
@@ -345,7 +346,7 @@ export function OnboardingAgents({
       <div className="onboarding-agent-options">
         {tile({
           id: "pi",
-          name: "OhMyGame",
+          name: AGENT_NAME,
           icon: { src: brandMark, tone: "brand" },
           status: piReady ? (
             <>
