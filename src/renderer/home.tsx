@@ -7,6 +7,7 @@ import type { ProjectPluginCommand } from "../shared/plugins.js";
 import { matchesWhen } from "../shared/plugin-when.js";
 import { composerDrafts, homeDraftScope } from "./composer-drafts.js";
 import { commandPrompt, PluginPanelToolbar } from "./project-plugin-contributions.js";
+import { ExampleShelf, useExamples } from "./examples.js";
 import { publishSidebarProjects } from "./sidebar-projects.js";
 import { PageFrame } from "./page-frame.js";
 import { ProjectCard, projectTime, useProjectActions } from "./project-card.js";
@@ -66,6 +67,7 @@ export function Home({ onNavigate, onOpen, inert = false, start, onStartHandled 
   // Renames, removals and automatic names reach the sidebar too.
   useEffect(() => { if (phase === "ready") publishSidebarProjects(projects); }, [phase, projects]);
   const [loadError, setLoadError] = useState<string>();
+  const { examples, covers: exampleCovers } = useExamples();
   const { sectionRef, columns } = useProjectShelfLayout();
   const projectActions = useProjectActions(loadProjects);
   const { types: pluginTypes = [] } = usePluginProjectTypes();
@@ -95,6 +97,7 @@ export function Home({ onNavigate, onOpen, inert = false, start, onStartHandled 
   }, [start, inert]);
 
   const firstRun = phase === "ready" && projects.length === 0;
+  const visibleExamples = examples.slice(0, columns * 2);
 
   // + opens the dialog without choosing a type (also ⌘N). Plugins can add types; the mark
   // only says so, so Home doesn't send the person off to Plugins.
@@ -148,6 +151,14 @@ export function Home({ onNavigate, onOpen, inert = false, start, onStartHandled 
             </div>
             <div className="home-starts"><PluginStarters /></div>
           </section>
+
+          {visibleExamples.length > 0 ? <section className="home-section home-explore" aria-labelledby="home-examples-heading">
+            <header className="home-section-head">
+              <h2 id="home-examples-heading">{t("home.explore")}</h2>
+              <Button size="sm" variant="ghost" onClick={() => onNavigate("community")}>{t("home.toCommunity")}</Button>
+            </header>
+            <ExampleShelf examples={visibleExamples} covers={exampleCovers} onOpenProject={onOpen} />
+          </section> : null}
         </div>
       </main>
       {projectActions.dialogs}
