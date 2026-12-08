@@ -66,3 +66,11 @@ Started parallel work on branch `feat/subscription-agents` after discovering Ant
 - Wrote [MANFRED.md](MANFRED.md) and backfilled this devlog in an isolated docs worktree (`docs/manfred-design-devlog`) to avoid colliding with active work on `feat/subscription-agents`.
 - Added Manfred to `jommi.fi` under `/experiments/manfred/` with backfilled version milestones and linked Claude Code session IDs.
 - Renamed the GitHub repository from `jommi9/ohmygame` to `jommi9/manfred` and set desktop packaging (`electron-builder.yml` `productName`) and page `<title>` to **Manfred**.
+
+## 9. Fast in-game Quick Ask (`F2`) & Agent-built game panels (8 Dec 2026)
+
+Built both next roadmap milestones in an isolated worktree (`manfred-dev`, leaving active collaborator edits on `feat/subscription-agents` untouched):
+
+- **Fast in-game Quick Ask (`87c31ccd`, branch `feat/quick-ask`)**: pressing **F2** in the game or editor (or clicking the Game toolbar's Quick Ask button) freezes the frame and opens a floating shadow-DOM card (`src/daemon/quick-ask.ts` + `POST ...&ask=1`). Answers run through `TextModels` grounded in live `__OHMYGAME_STATE__`, tuning drafts, diagnostics, compact keyword-matched workspace source snippets, and the current frame, with 1-click **Save as note** and **Copy answer**. Blocked on AI playtest pages and disabled in friend links.
+- **Agent-built game panels (`feat/agent-panels`)**: added `.ohmygame/panels/<id>/` (`panel.json` + `index.html` with local CSS/JS inlining and symlink protection in `src/daemon/agent-panels.ts`), hosted beside the game in a sandboxed `srcDoc` **Panels** drawer (`src/renderer/agent-panels-drawer.tsx`) with starter prompts for config boards, animation checkers, and state inspectors. Added bidirectional Panel ↔ Game messaging (`window.manfredPanel.sendToGame` / `onGameMessage` ↔ `window.__OHMYGAME_PANEL__` / `window.__OHMYGAME_PANEL_EMIT__`) and taught Aineko the contract in `src/daemon/agent-prompts.ts`.
+- **Visual verification**: booted an isolated build on port 43191/43192, verified the Notes panel's **Share for feedback** / Friends section, Quick Ask button, and Panels drawer visually via headless Chrome, fixed header icon alignment in `.agent-panels-title`, and captured a Home cover image for `jommi.fi/experiments/manfred/`.

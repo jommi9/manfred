@@ -133,7 +133,7 @@ export function AgentPanelsDrawer({
   return (
     <aside className="game-tuning-panel agent-panels-drawer" aria-label={t("agentPanels.title")}>
       <div className="game-tuning-header">
-        <div className="game-tuning-title">
+        <div className="agent-panels-title">
           <LayoutGrid size="sm" />
           <h3>{t("agentPanels.title")}</h3>
         </div>

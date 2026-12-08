@@ -11928,6 +11928,15 @@ summary.work-summary:hover {
 .playtest-notes-panel { flex-basis: 300px; }
 /* Agent-built game panels, beside the game like Tune and Notes */
 .agent-panels-drawer { flex-basis: 340px; }
+.agent-panels-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.agent-panels-title h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
 .agent-panels-header-actions {
   display: flex;
   align-items: center;

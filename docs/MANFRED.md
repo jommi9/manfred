@@ -46,14 +46,14 @@ Two trends shape every design choice (captured 29 Nov 2026):
 | Manfred & Aineko branding | Shipped (`cf073e7a`) | Fork display rename via `src/shared/brand.ts` |
 | Personal Explore catalog | Shipped (`337be32a`) | `OHMYGAME_EXAMPLES_DIR` points Home's Explore at own games (Yeehaw Dragons, Dunewake, Pave the Planet) |
 | Shareable playtest links | Shipped (`43fa1f00`, merged `8423bf34`) | Self-hosted Cloudflare Worker + R2 (`src/playtest-host`); friends play on phone/laptop and leave `F1`-style notes that sync back under the **Friends** tab |
+| Fast in-game Quick Ask (`F2`) | Shipped (`87c31ccd`) | Floating shadow-DOM card in preview bridge grounded in live state, tuning, diagnostics, workspace snippets, and frame via `TextModels`, with 1-click Save as note |
+| Agent-built game panels | Shipped (`feat/agent-panels`) | Lightweight `.ohmygame/panels/<id>/` live HTML/JS tools (config boards, animation checkers, inspectors) hosted in a sandboxed side drawer with bidirectional game messaging |
 | BYOS subscription agents | In progress (`feat/subscription-agents`) | Steer subscription sign-in to vendor CLI agents (Claude Code, Codex, etc.) instead of API/extra-usage paths |
 
 ## Plan (next candidates)
 
-- **Finish BYOS subscription onboarding** — make subscription-backed CLI runtimes (Claude Code, Codex, Google/AGY policies) the clear default path with honest sign-in UX.
-- **Fast in-game Quick Ask (`F2`)** — port PlayLoop's low-latency in-game question/idea lane so you can query mechanics, inspect values, or jot a quick tweak without leaving play.
-- **Agent-built game panels** — let Aineko / coding agents spin up per-game config boards, animation checkers, and debug views inside the workspace.
-- **Verify playtest links UI end to end** — visually verify the Friends tab in the running app and iterate on multi-tester feedback triage.
+- **Finish & merge BYOS subscription agents + low-memory mode** — land the active work in `feat/subscription-agents` once collaborators finish.
+- **Iterate on agent-built panels on real games** — build first config board and animation checker panels for Yeehaw Dragons v2 and Dunewake to test ergonomics in real sessions.
 - **Keep devlog & `jommi.fi/experiments/manfred/` in sync** — record shipped milestones in [DEVLOG.md](DEVLOG.md) and publish version notes to the lab.
 
 ## Reference docs
