@@ -79,6 +79,7 @@ import { ExternalMcpService } from "./external-mcp.js";
 import { generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generateGameIdea, generateProjectName } from "./text-generation.js";
 import { TextModels } from "./text-models.js";
 import { answerQuickAsk } from "./quick-ask.js";
+import { AGENT_PANEL_ID, AgentPanelError, AgentPanels } from "./agent-panels.js";
 import { ProjectNaming, type ProjectNameGenerator } from "./project-naming.js";
 import { resolveCanvasTextReferences } from "./canvas-text-references.js";
 import type { CanvasDocumentGenerationRequest, CanvasDocumentDetail } from "../shared/canvas-document.js";
@@ -690,6 +691,7 @@ export function createApp(options: AppOptions = {}) {
     publish: (project, state) => events.publish(project.id, "preview.tuning", state),
   });
   const playtestNotes = new PlaytestNotes();
+  const agentPanels = new AgentPanels();
   const playtestHost = new PlaytestHostSettings(dataDirectory, options.playtestFetch);
   const playtestLinks = new PlaytestLinks(playtestHost, options.playtestFetch);
   const previews = new PreviewManager(events, {
@@ -716,6 +718,9 @@ export function createApp(options: AppOptions = {}) {
       const tuning = await gameTuning.state(project).catch(() => undefined);
       const diagnostics = project.preview.diagnostics ?? (project.preview.diagnostic ? [project.preview.diagnostic] : undefined);
       return answerQuickAsk(textModels, project, report, { diagnostics, tuning: tuning?.draft }, signal);
+    },
+    onPanelMessage: (project, _client, panelId, payload) => {
+      events.publish(project.id, "preview.panelMessage", { panelId, payload });
     },
     webBuild: (project, signal, log) => buildWebPreview({ folder: project.workspacePath, services: pluginServices, signal, onProgress: log }),
   });
@@ -5086,6 +5091,57 @@ export function createApp(options: AppOptions = {}) {
       if (!project) return reply.code(404).send({ error: "Project not found" });
       if (!previews.setQuickAsk(project, request.body.client, request.body.open) && request.body.open)
         return reply.code(409).send({ error: "The preview is not running" });
+      return reply.code(204).send();
+    },
+  );
+  // Agent-built game panels under `.ohmygame/panels/<id>/` and live Panel <-> Game messaging.
+  const panelError = (reply: FastifyReply, error: unknown) => {
+    if (error instanceof AgentPanelError) return reply.code(409).send({ error: error.message });
+    throw error;
+  };
+  app.get<{ Params: { projectId: string } }>("/projects/:projectId/panels", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      return { panels: await agentPanels.list(project) };
+    } catch (error) {
+      return panelError(reply, error);
+    }
+  });
+  app.get<{ Params: { projectId: string; panelId: string } }>("/projects/:projectId/panels/:panelId/html", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      const result = await agentPanels.readHtml(project, request.params.panelId);
+      if (!result) return reply.code(404).send({ error: "Panel not found" });
+      return reply.header("content-type", "text/html; charset=utf-8").header("cache-control", "no-store").send(result.html);
+    } catch (error) {
+      return panelError(reply, error);
+    }
+  });
+  app.delete<{ Params: { projectId: string; panelId: string } }>("/projects/:projectId/panels/:panelId", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      if (!(await agentPanels.remove(project, request.params.panelId))) return reply.code(404).send({ error: "Panel not found" });
+      events.publish(project.id, "agent-panels.changed", {});
+      return reply.code(204).send();
+    } catch (error) {
+      return panelError(reply, error);
+    }
+  });
+  app.post<{ Params: { projectId: string }; Body: { client: string; panelId: string; payload?: unknown } }>(
+    "/projects/:projectId/preview/panel-message",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["client", "panelId"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" }, panelId: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,63}$" }, payload: {} } } } },
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      const serialized = JSON.stringify(request.body.payload ?? null);
+      if (!serialized || Buffer.byteLength(serialized) > 32 * 1024) return reply.code(413).send({ error: "Panel payload is too large" });
+      if (!AGENT_PANEL_ID.test(request.body.panelId)) return reply.code(400).send({ error: "Invalid panel id" });
+      if (!previews.sendPanelMessage(project, request.body.client, request.body.panelId, JSON.parse(serialized))) {
+        return reply.code(409).send({ error: "The game isn't open in that page." });
+      }
       return reply.code(204).send();
     },
   );

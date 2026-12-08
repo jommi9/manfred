@@ -22,6 +22,7 @@ import {
   Image as ImageIcon,
   TriangleAlert,
   Layers3,
+  LayoutGrid,
   Spinner,
   Monitor,
   Pencil,
@@ -58,7 +59,8 @@ import { isProjectDataPath, isProjectMediaPath } from "../shared/project-layout.
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { GameTuningPanel } from "./game-tuning-panel.js";
 import { PlaytestNotesPanel } from "./playtest-notes-panel.js";
-import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewQuickAsk, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { AgentPanelsDrawer, type AgentPanelLiveMessage } from "./agent-panels-drawer.js";
+import { createWorkspaceEntry, deleteWorkspaceEntry, listAgentPanels, setPreviewInputMap, setPreviewPicking, setPreviewQuickAsk, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
 import { captureElementImage } from "./page-capture.js";
 import { AssetThumbnail, WorkspaceAssetDialog, assetSortDetail, fileExtension, fileName, filterAssets, hasMediaType, libraryAssetOriginLabel, mediaTypeLabel, type BrowsableAsset, type MediaFilter, type ProjectAssetFilters } from "./asset-browser.js";
 import { sortAssets, type AssetSort } from "./asset-sort.js";
@@ -134,6 +136,10 @@ interface CodingWorkspaceProps {
   onSketchingChange?: (client: string | undefined) => void;
   /** Changes when a playtest note was left or changed. */
   notesRevision?: number;
+  /** Changes when an agent-built panel under `.ohmygame/panels/` was added or removed. */
+  agentPanelsRevision?: number;
+  /** Latest telemetry payload sent by the running game to an agent-built panel. */
+  agentPanelMessage?: AgentPanelLiveMessage;
   /** Puts notes in the next message; absent when there is no chat to put them in. */
   onSendNotes?: (notes: PlaytestNote[]) => Promise<void>;
   /** The preview devices the project's plugins add. */
@@ -193,6 +199,8 @@ export function CodingWorkspace({
   sketchingClient,
   onSketchingChange,
   notesRevision = 0,
+  agentPanelsRevision = 0,
+  agentPanelMessage,
   onSendNotes,
   previewDevices = NO_DEVICES,
   previewFilters = NO_FILTERS,
@@ -236,6 +244,8 @@ export function CodingWorkspace({
   const [tuningOpen, setTuningOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [openNotes, setOpenNotes] = useState(0);
+  const [agentPanelsOpen, setAgentPanelsOpen] = useState(false);
+  const [agentPanelCount, setAgentPanelCount] = useState(0);
   const [previewPath, setPreviewPath] = useState(project?.previewPath ?? "/");
   const [previewClient] = useState(() => crypto.randomUUID());
   const [actualPreviewPath, setActualPreviewPath] = useState(project?.previewPath ?? "/");
@@ -454,6 +464,12 @@ export function CodingWorkspace({
     void listPlaytestNotes(project.id).then((notes) => { if (current) setOpenNotes(notes.filter((note) => note.status === "open").length); }, () => {});
     return () => { current = false; };
   }, [project?.id, notesRevision, workspaceRevision]);
+  useEffect(() => {
+    if (!project) return;
+    let current = true;
+    void listAgentPanels(project.id).then((items) => { if (current) setAgentPanelCount(items.length); }, () => {});
+    return () => { current = false; };
+  }, [project?.id, agentPanelsRevision, workspaceRevision]);
   // Sketching ends, and the game goes on, when the page it was in goes away.
   useEffect(() => {
     if (sketchingClient !== undefined && (sketchingClient !== gameClient || preview?.status !== "ready" || !shows("preview") || player.open)) {
@@ -516,6 +532,9 @@ export function CodingWorkspace({
           openNotes={openNotes}
           notesOpen={notesOpen}
           onToggleNotes={project ? () => setNotesOpen((open) => !open) : undefined}
+          agentPanelCount={agentPanelCount}
+          agentPanelsOpen={agentPanelsOpen}
+          onToggleAgentPanels={project ? () => setAgentPanelsOpen((open) => !open) : undefined}
           tuningOpen={tuningOpen}
           onToggleTuning={buildsWebPreview(project) ? undefined : () => setTuningOpen((open) => !open)}
           recordItem={recordItem}
@@ -549,6 +568,9 @@ export function CodingWorkspace({
             {notesOpen && project ? <PlaytestNotesPanel projectId={project.id} revision={notesRevision + workspaceRevision}
               onSend={async (notes) => { await onSendNotes?.(notes); }} onAskAgent={onAskAgent}
               onPlay={notesReady ? (note) => playPlaytestNote(project.id, note.id, gameClient) : undefined} onClose={() => setNotesOpen(false)} /> : null}
+            {agentPanelsOpen && project ? <AgentPanelsDrawer projectId={project.id} client={gameClient} previewReady={notesReady}
+              revision={agentPanelsRevision + workspaceRevision} liveMessage={agentPanelMessage}
+              onAskAgent={onAskAgent} onCountChange={setAgentPanelCount} onClose={() => setAgentPanelsOpen(false)} /> : null}
             {tuningOpen && project && !buildsWebPreview(project) ? <GameTuningPanel projectId={project.id} previewReady={preview?.status === "ready"} announced={gameTuning} revision={workspaceRevision} onAskAgent={onAskAgent} onClose={() => setTuningOpen(false)} /> : null}
           </div>
         ) : null}
@@ -663,6 +685,9 @@ function PreviewControls({
   openNotes,
   notesOpen,
   onToggleNotes,
+  agentPanelCount,
+  agentPanelsOpen,
+  onToggleAgentPanels,
   tuningOpen,
   onToggleTuning,
   recordItem,
@@ -699,6 +724,10 @@ function PreviewControls({
   openNotes: number;
   notesOpen: boolean;
   onToggleNotes?: () => void;
+  /** Agent-built panels under `.ohmygame/panels/`. */
+  agentPanelCount: number;
+  agentPanelsOpen: boolean;
+  onToggleAgentPanels?: () => void;
   tuningOpen: boolean;
   /** Absent when this game can't be tuned. */
   onToggleTuning?: () => void;
@@ -738,6 +767,12 @@ function PreviewControls({
           ? <Button size="sm" variant="ghost" className={`preview-notes-button${notesOpen ? " is-active" : ""}`} aria-pressed={notesOpen} title={t("playtestNotes.notes")}
             icon={<ClipboardList size="sm" />} onClick={onToggleNotes}>{openNotes}</Button>
           : <IconButton size="sm" className="preview-pick-button" label={t("playtestNotes.notes")} active={notesOpen} onClick={onToggleNotes}><ClipboardList size="sm" /></IconButton>}
+      </PanelTool> : null}
+      {onToggleAgentPanels ? <PanelTool id="agent-panels" menu={[{ label: t("agentPanels.title"), icon: <LayoutGrid size="sm" />, checked: agentPanelsOpen, onSelect: onToggleAgentPanels }]}>
+        {agentPanelCount
+          ? <Button size="sm" variant="ghost" className={`preview-notes-button${agentPanelsOpen ? " is-active" : ""}`} aria-pressed={agentPanelsOpen} title={t("agentPanels.title")}
+            icon={<LayoutGrid size="sm" />} onClick={onToggleAgentPanels}>{agentPanelCount}</Button>
+          : <IconButton size="sm" className="preview-pick-button" label={t("agentPanels.title")} active={agentPanelsOpen} onClick={onToggleAgentPanels}><LayoutGrid size="sm" /></IconButton>}
       </PanelTool> : null}
       {/* Only while the agent plays the game, or the window was asked for, does the toggle do anything. */}
       {agentPlaytestWatch && (agentPlaytestWatch.activeSessions > 0 || agentPlaytestWatch.visible) ? (

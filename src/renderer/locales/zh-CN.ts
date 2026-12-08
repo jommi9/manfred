@@ -145,6 +145,18 @@ const zhCN: typeof en = {
     open: "打开素材库",
     failed: "无法录制游戏",
   },
+  agentPanels: {
+    title: "自定义面板",
+    reload: "刷新面板",
+    delete: "删除面板",
+    close: "关闭",
+    emptyTitle: "还没有自定义面板",
+    emptyBody: "可以让 Aineko 在 .ohmygame/panels/ 下为这个游戏创建配置面板、动画检查器或实时状态监视器。",
+    askAnother: "让 Aineko 再做一个面板",
+    starterConfigBoard: "创建配置面板",
+    starterAnimationChecker: "创建动画检查器",
+    starterStateInspector: "创建状态监视器",
+  },
   playtestNotes: {
     title: "试玩笔记",
     notes: "试玩笔记",

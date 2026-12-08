@@ -2,6 +2,7 @@ import type { GameTuningScalar } from "../shared/game-tuning.js";
 import type { GamepadKeyMap } from "../shared/preview-input.js";
 import type { PreviewPick, PreviewSketchState } from "../shared/contracts.js";
 import { MAX_PLAYTEST_NOTE_REPORT_BYTES, playtestNoteReport, type PlaytestNoteReport } from "./playtest-notes.js";
+import { AGENT_PANEL_ID } from "./agent-panels.js";
 import {
   MAX_QUICK_ASK_REQUEST_BYTES,
   QuickAskError,
@@ -42,6 +43,8 @@ export interface PreviewProxy {
   setSketching(client: string, state: PreviewSketchState): void;
   /** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page. */
   setQuickAsk(client: string, open: boolean): void;
+  /** Sends a live message from an agent-built panel to one preview page's game. */
+  sendPanelMessage(client: string, panelId: string, payload: unknown): boolean;
   /** Asks one page's game to go back to a state it reported; false when the page isn't listening. */
   restore(client: string, state: unknown): boolean;
   /** The values the person's pages of the game should use; AI tests keep what is saved. */
@@ -77,6 +80,8 @@ export async function createPreviewProxy(
     onNote?: (client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
     /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
     onQuickAsk?: (client: string, report: QuickAskReport, signal: AbortSignal) => Promise<QuickAskReply>;
+    /** A running game emitted a message to one of its agent-built panels. */
+    onPanelMessage?: (client: string, panelId: string, payload: unknown) => void;
   } = {},
 ): Promise<PreviewProxy> {
   const target = new URL(targetUrl);
@@ -300,6 +305,9 @@ export async function createPreviewProxy(
                 if (message.type === "tuning" && !context.playtest && reloadStreams.has(document) && !tuningDocuments.has(document)) {
                   tuningDocuments.add(document);
                   if (tuningDocuments.size === 1) options.onTuningConnected?.(true);
+                }
+                if (message.type === "panel" && message.panel && !context.playtest) {
+                  options.onPanelMessage?.(context.client, message.panel.id, message.panel.payload);
                 }
                 if (message.type === "diagnostic") {
                   if (message.diagnostic === null) clearDiagnostics(document);
@@ -606,6 +614,14 @@ export async function createPreviewProxy(
       const stream = document === undefined || documents.get(document)?.playtest ? undefined : reloadStreams.get(document);
       stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, quickAsk: open })}\n\n`);
     },
+    sendPanelMessage: (client, panelId, payload) => {
+      if (!AGENT_PANEL_ID.test(panelId)) return false;
+      const document = clients.get(client);
+      const stream = document === undefined || documents.get(document)?.playtest ? undefined : reloadStreams.get(document);
+      if (!stream) return false;
+      stream.write(`data: ${JSON.stringify({ reload: reloadRevision, panel: { id: panelId, payload } })}\n\n`);
+      return true;
+    },
     setTuning: (values) => {
       if (JSON.stringify(values) === JSON.stringify(tuning)) return;
       tuning = values;
@@ -725,12 +741,13 @@ async function receiveQuickAskMessage(incoming: IncomingMessage): Promise<QuickA
 }
 
 type BridgeMessage = {
-  type: "heartbeat" | "resume" | "navigation" | "close" | "diagnostic" | "source" | "pick" | "tuning" | "sketch";
+  type: "heartbeat" | "resume" | "navigation" | "close" | "diagnostic" | "source" | "pick" | "tuning" | "sketch" | "panel";
   source?: "editor" | "player";
   path?: string;
   diagnostic?: PreviewDiagnostic | null;
   pick?: PreviewPick | null;
   note?: PlaytestNoteReport | null;
+  panel?: { id: string; payload: unknown };
 };
 async function receiveBridgeMessage(
   incoming: IncomingMessage,
@@ -740,14 +757,14 @@ async function receiveBridgeMessage(
   let size = 0;
   for await (const chunk of incoming) {
     size += chunk.length;
-    if (size > (sketch ? MAX_PLAYTEST_NOTE_REPORT_BYTES : MAX_PREVIEW_DIAGNOSTIC_LENGTH * 6 + 2_256))
+    if (size > (sketch ? MAX_PLAYTEST_NOTE_REPORT_BYTES : MAX_PREVIEW_DIAGNOSTIC_LENGTH * 6 + 34_000))
       throw new Error("Preview report is too large");
     chunks.push(Buffer.from(chunk));
   }
   const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   if (
     !value ||
-    !["heartbeat", "resume", "navigation", "close", "diagnostic", "source", "pick", "tuning", "sketch"].includes(
+    !["heartbeat", "resume", "navigation", "close", "diagnostic", "source", "pick", "tuning", "sketch", "panel"].includes(
       value.type,
     ) || (value.type === "sketch") !== sketch
   )
@@ -756,6 +773,14 @@ async function receiveBridgeMessage(
   if (value.type === "pick" && pick === undefined) throw new Error("Invalid preview pick");
   const note = value.type === "sketch" ? playtestNoteReport(value.sketch, value.path) : undefined;
   if (value.type === "sketch" && note === undefined) throw new Error("Invalid preview note");
+  let panel: { id: string; payload: unknown } | undefined;
+  if (value.type === "panel") {
+    const raw = value.panel as Record<string, unknown> | undefined;
+    if (!raw || typeof raw.id !== "string" || !AGENT_PANEL_ID.test(raw.id)) throw new Error("Invalid panel message");
+    const serialized = JSON.stringify(raw.payload ?? null);
+    if (!serialized || Buffer.byteLength(serialized) > 32 * 1024) throw new Error("Panel payload too large");
+    panel = { id: raw.id, payload: JSON.parse(serialized) };
+  }
   if (value.type === "source" && value.source !== "editor" && value.source !== "player") throw new Error("Invalid preview source");
   const diagnostic =
     value.diagnostic === null ? null : previewDiagnostic(value.diagnostic);
@@ -769,6 +794,7 @@ async function receiveBridgeMessage(
     diagnostic,
     ...(pick !== undefined ? { pick } : {}),
     ...(note !== undefined ? { note } : {}),
+    ...(panel !== undefined ? { panel } : {}),
   };
 }
 
@@ -1841,12 +1867,26 @@ const connectReload = () => {
     if (state.sketch === 'note') setSketching('drawing', false, false);
     else if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
     if (typeof state.quickAsk === 'boolean') setQuickAsk(state.quickAsk);
+    if (state.panel && typeof state.panel.id === 'string') {
+      try { window.__OHMYGAME_PANEL__?.onMessage?.(state.panel.id, state.panel.payload); } catch {}
+      try { window.dispatchEvent(new CustomEvent('ohmygame:panel', { detail: { panelId: state.panel.id, payload: state.panel.payload } })); } catch {}
+    }
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);
     if (state.restore !== undefined) restoreGame(state.restore);
   };
 };
 connectReload();
+if (!friend) {
+  window.__OHMYGAME_PANEL_EMIT__ = (panelId, payload) => {
+    if (typeof panelId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(panelId)) return;
+    try {
+      const json = JSON.stringify(payload ?? null);
+      if (!json || json.length > 32_000) return;
+      send({ type: 'panel', panel: { id: panelId, payload: JSON.parse(json) } });
+    } catch {}
+  };
+}
 window.addEventListener('pagehide', () => reloadEvents?.close());
 const text = (error) => String(error?.stack || error?.message || error || 'Unknown preview error').slice(0, limit);
 window.addEventListener('error', (event) => {

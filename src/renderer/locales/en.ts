@@ -144,6 +144,18 @@ const en = {
     open: "Open Library",
     failed: "Could not record the game",
   },
+  agentPanels: {
+    title: "Panels",
+    reload: "Reload panel",
+    delete: "Delete panel",
+    close: "Close",
+    emptyTitle: "No custom panels yet",
+    emptyBody: "Ask Aineko to build a config board, animation checker, or live state inspector for this game under .ohmygame/panels/.",
+    askAnother: "Ask Aineko for another panel",
+    starterConfigBoard: "Build a config board",
+    starterAnimationChecker: "Build an animation checker",
+    starterStateInspector: "Build a state inspector",
+  },
   playtestNotes: {
     title: "Playtest notes",
     notes: "Playtest notes",

@@ -59,6 +59,8 @@ interface PreviewOptions {
   onNote?: (project: ProjectState, client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
   /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
   onQuickAsk?: (project: ProjectState, client: string, report: QuickAskReport, signal: AbortSignal) => Promise<QuickAskReply>;
+  /** A running game emitted a message to one of its agent-built panels. */
+  onPanelMessage?: (project: ProjectState, client: string, panelId: string, payload: unknown) => void;
   /** Keeps a project's tuned values; see src/daemon/game-tuning.ts. */
   tuning?: {
     refresh(project: ProjectState): Promise<void>;
@@ -218,6 +220,12 @@ export class PreviewManager {
     if (!proxy || project.preview.status !== "ready") return false;
     proxy.setQuickAsk(client, open);
     return true;
+  }
+
+  /** Sends a live message from an agent-built panel to one preview page's game. */
+  sendPanelMessage(project: ProjectState, client: string, panelId: string, payload: unknown): boolean {
+    const proxy = this.#proxies.get(project.id);
+    return !!proxy && project.preview.status === "ready" && proxy.sendPanelMessage(client, panelId, payload);
   }
 
   touch(project: ProjectState, id: string, active = true): void {
@@ -682,6 +690,10 @@ export class PreviewManager {
           onQuickAsk: this.options.onQuickAsk
             ? (client, report, signal) => this.options.onQuickAsk!(project, client, report, signal)
             : undefined,
+          onPanelMessage: (client, panelId, payload) => {
+            if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)
+              this.options.onPanelMessage?.(project, client, panelId, payload);
+          },
           onNavigation: (client, source, pathname) => {
             if (
               !proxyHandle ||

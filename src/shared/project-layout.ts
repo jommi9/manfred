@@ -51,6 +51,12 @@ export function isProjectMediaPath(relativePath: string): boolean {
  * archives and builds leave them out.
  */
 export const PLAYTEST_NOTES_DIRECTORY = ".ohmygame/local/notes";
+/**
+ * Custom panels an agent built for this game (config boards, animation checkers,
+ * state inspectors), one folder each (`<id>/panel.json` + `index.html`). They
+ * travel with the project and never ship in game builds.
+ */
+export const AGENT_PANELS_DIRECTORY = ".ohmygame/panels";
 /** What the pages of each plugin the project carries failed with lately, for the agent to read; see `plugin-pages.ts`. */
 export const PROJECT_PLUGIN_ERRORS_DIRECTORY = ".ohmygame/local/plugin-errors";
 

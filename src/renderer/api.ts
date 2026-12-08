@@ -5,7 +5,7 @@ import { notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { PluginMediaKind, PluginMediaModelList, PluginSave3DModel } from "../shared/plugin-manifest.js";
 export { MODELS_CHANGED_EVENT, notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { GameTuningScalar, GameTuningState } from "../shared/game-tuning.js";
-import type { PlaytestNote, PreviewSketchState } from "../shared/contracts.js";
+import type { AgentPanel, PlaytestNote, PreviewSketchState } from "../shared/contracts.js";
 import type { PlaytestHostState, PlaytestLinkPull, PlaytestLinkState } from "../shared/playtest-link.js";
 import { diagnosticsFileName } from "../shared/diagnostics.js";
 import { PROJECT_ARCHIVE_CONTENT_TYPE } from "../shared/project-archive.js";
@@ -2068,6 +2068,24 @@ export async function setPreviewSketching(projectId: string, client: string, sta
 /** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page. */
 export async function setPreviewQuickAsk(projectId: string, client: string, open: boolean): Promise<void> {
   await request(`/projects/${projectId}/preview/quick-ask`, { method: "PUT", body: JSON.stringify({ client, open }) });
+}
+/** Agent-built game panels under `.ohmygame/panels/`. */
+export async function listAgentPanels(projectId: string): Promise<AgentPanel[]> {
+  return (await request<{ panels: AgentPanel[] }>(`/projects/${projectId}/panels`)).panels;
+}
+export async function fetchAgentPanelHtml(projectId: string, panelId: string): Promise<string> {
+  const response = await fetch(apiUrl(`/projects/${projectId}/panels/${encodeURIComponent(panelId)}/html`), { headers: runtimeHeaders() });
+  if (!response.ok) throw new Error(`Could not load panel (${response.status})`);
+  return response.text();
+}
+export async function deleteAgentPanel(projectId: string, panelId: string): Promise<void> {
+  await request(`/projects/${projectId}/panels/${encodeURIComponent(panelId)}`, { method: "DELETE" });
+}
+export async function sendAgentPanelMessage(projectId: string, client: string, panelId: string, payload: unknown): Promise<void> {
+  await request(`/projects/${projectId}/preview/panel-message`, {
+    method: "POST",
+    body: JSON.stringify({ client, panelId, payload }),
+  });
 }
 /** The notes the person left while playing, newest first. */
 export async function listPlaytestNotes(projectId: string): Promise<PlaytestNote[]> {

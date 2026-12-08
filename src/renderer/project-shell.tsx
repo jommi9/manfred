@@ -422,6 +422,8 @@ export function ProjectShell({
   const sketchingRef = useRef(sketchingClient);
   sketchingRef.current = sketchingClient;
   const [notesRevision, setNotesRevision] = useState(0);
+  const [agentPanelsRevision, setAgentPanelsRevision] = useState(0);
+  const [agentPanelMessage, setAgentPanelMessage] = useState<{ panelId: string; payload: unknown; seq: number }>();
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [playSlot, setPlaySlot] = useState<HTMLSpanElement | null>(null);
   // The project's settings, on this tab while they are open. A game shows its own tab through the slot.
@@ -640,6 +642,10 @@ export function ProjectShell({
           }
         }
         if (event.type === "playtest-notes.changed") setNotesRevision((revision) => revision + 1);
+        if (event.type === "agent-panels.changed") setAgentPanelsRevision((revision) => revision + 1);
+        if (event.type === "preview.panelMessage") {
+          setAgentPanelMessage((prev) => ({ panelId: event.data.panelId, payload: event.data.payload, seq: (prev?.seq ?? 0) + 1 }));
+        }
         if (event.type === "preview.noted") {
           setNotesRevision((revision) => revision + 1);
           // Like a pick, only the note this window asked for, and only once: events are replayed.
@@ -2082,6 +2088,8 @@ export function ProjectShell({
           sketchingClient={sketchingClient}
           onSketchingChange={setSketchingClient}
           notesRevision={notesRevision}
+          agentPanelsRevision={agentPanelsRevision}
+          agentPanelMessage={agentPanelMessage}
           onSendNotes={sendNotesToChat}
           previewDevices={plugins.previewDevices}
           settingsSlot={settingsSlot}

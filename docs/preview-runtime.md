@@ -364,6 +364,28 @@ root.
 - Quick Ask is unavailable on AI playtest pages (`403`) and disabled in friend
   playtest links.
 
+### Agent-built game panels
+
+Coding agents can build game-specific live tools—config boards, animation
+checkers, hitbox viewers, or state inspectors—without writing a full plugin, by
+putting a folder under `.ohmygame/panels/<id>/` (`panel.json` + `index.html`,
+plus optional local CSS/JS files).
+
+- `GET /projects/:id/panels` lists valid panels, `GET /projects/:id/panels/:panelId/html`
+  serves the entry HTML with local CSS/JS inlined and `window.manfredPanel`
+  injected, and `DELETE /projects/:id/panels/:panelId` removes one.
+- The Game panel's **Panels** button opens a side drawer hosting the selected
+  panel in a sandboxed `srcDoc` iframe (`sandbox="allow-scripts allow-forms"`),
+  so daemon credentials never enter the panel.
+- Bidirectional messaging: the panel calls `window.manfredPanel.sendToGame(payload)`
+  (relayed through `POST /projects/:id/preview/panel-message` over SSE to
+  `window.__OHMYGAME_PANEL__?.onMessage(panelId, payload)` and the
+  `ohmygame:panel` event), and the game pushes telemetry back via
+  `window.__OHMYGAME_PANEL_EMIT__(panelId, payload)` (published as
+  `preview.panelMessage` and delivered to `window.manfredPanel.onGameMessage`).
+- AI playtest pages and friend playtest links never send or receive panel
+  messages.
+
 ## Native plugin preview
 
 A plugin project type with `preview: "native"`, such as

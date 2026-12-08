@@ -1715,6 +1715,9 @@ export interface RuntimeEventData {
   /** A page finished sketching; without `sketch` it was put away or had nothing drawn. */
   "preview.noted": { client: string; noteId?: string; chat: boolean };
   "playtest-notes.changed": Record<string, never>;
+  /** A running game sent a live payload to one of its agent-built panels. */
+  "preview.panelMessage": { panelId: string; payload: unknown };
+  "agent-panels.changed": Record<string, never>;
   /** The project's tuned values, or who listens for them, changed. */
   "preview.tuning": GameTuningState;
   "agent.started": { prompt: string; source?: PromptSource; mentions?: PluginMention[]; images?: PromptImage[]; attachments?: ConversationAttachment[]; contexts?: PromptContextLabel[]; revision?: "last-turn" };
@@ -1764,6 +1767,8 @@ export const RUNTIME_EVENT_TYPES = [
   "preview.picked",
   "preview.noted",
   "playtest-notes.changed",
+  "preview.panelMessage",
+  "agent-panels.changed",
   "preview.tuning",
   "agent.started",
   "checkpoint.created",
@@ -1789,7 +1794,15 @@ export const RUNTIME_EVENT_TYPES = [
   "publish.error",
 ] as const satisfies readonly RuntimeEventType[];
 // Every event the daemon sends is one the app reads: one missing from the list is dropped (see parseRuntimeEvent).
-type UnlistedRuntimeEvent = Exclude<RuntimeEventType, (typeof RUNTIME_EVENT_TYPES)[number]>;
+export interface AgentPanel {
+  id: string;
+  title: string;
+  description?: string;
+  entry: string;
+  updatedAt: string;
+}
+
+export type UnlistedRuntimeEvent = Exclude<RuntimeEventType, (typeof RUNTIME_EVENT_TYPES)[number]>;
 const everyRuntimeEventListed: [UnlistedRuntimeEvent] extends [never] ? true : UnlistedRuntimeEvent = true;
 void everyRuntimeEventListed;
 
