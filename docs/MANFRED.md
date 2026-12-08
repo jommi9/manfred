@@ -47,13 +47,14 @@ Two trends shape every design choice (captured 29 Nov 2026):
 | Personal Explore catalog | Shipped (`337be32a`) | `OHMYGAME_EXAMPLES_DIR` points Home's Explore at own games (Yeehaw Dragons, Dunewake, Pave the Planet) |
 | Shareable playtest links | Shipped (`43fa1f00`, merged `8423bf34`) | Self-hosted Cloudflare Worker + R2 (`src/playtest-host`); friends play on phone/laptop and leave `F1`-style notes that sync back under the **Friends** tab |
 | Fast in-game Quick Ask (`F2`) | Shipped (`87c31ccd`) | Floating shadow-DOM card in preview bridge grounded in live state, tuning, diagnostics, workspace snippets, and frame via `TextModels`, with 1-click Save as note |
-| Agent-built game panels | Shipped (`feat/agent-panels`) | Lightweight `.ohmygame/panels/<id>/` live HTML/JS tools (config boards, animation checkers, inspectors) hosted in a sandboxed side drawer with bidirectional game messaging |
-| BYOS subscription agents | In progress (`feat/subscription-agents`) | Steer subscription sign-in to vendor CLI agents (Claude Code, Codex, etc.) instead of API/extra-usage paths |
+| Agent-built game panels | Shipped (`d79418d9`) | Lightweight `.ohmygame/panels/<id>/` live HTML/JS tools (config boards, animation checkers, inspectors) hosted in a sandboxed side drawer with bidirectional game messaging |
+| BYOS subscription agents | Shipped (`9a0f94fc`) | Steers BYOS sign-in to vendor CLI agents (Claude Code, Codex, Antigravity) so work draws from plan limits; Antigravity auto-continue after limit reset defaults off |
+| Desktop low-memory mode | Shipped (`9a0f94fc`) | Opt-in aggressive low-memory launch profile (`--low-memory` / `OHMYGAME_LOW_MEMORY=1` / Settings switch) across Electron shell, daemon, preview, and browser views |
 
 ## Plan (next candidates)
 
-- **Finish & merge BYOS subscription agents + low-memory mode** — land the active work in `feat/subscription-agents` once collaborators finish.
 - **Iterate on agent-built panels on real games** — build first config board and animation checker panels for Yeehaw Dragons v2 and Dunewake to test ergonomics in real sessions.
+- **Test Quick Ask (`F2`) & BYOS end to end in real play** — verify latency, snippet recall, and subscription CLI routing across Claude Code, Codex, and Antigravity.
 - **Keep devlog & `jommi.fi/experiments/manfred/` in sync** — record shipped milestones in [DEVLOG.md](DEVLOG.md) and publish version notes to the lab.
 
 ## Reference docs

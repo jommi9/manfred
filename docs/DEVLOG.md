@@ -54,12 +54,14 @@ Brainstormed three ways to get feedback from friends (shareable playtest link, l
 - Friends get the same **Feedback** / `F1` card (draw, rewind, note, optional name, touch-friendly keyboard behavior). Notes sync back into `.ohmygame/local/notes/<id>/` with author and build metadata under a **Friends** tab in the Notes panel, and are explicitly marked as someone else's words when sent to the agent.
 - Verified end-to-end against both a local host and a deployed Cloudflare Worker, with unit/integration tests, lint, and typecheck passing. Visual polish check of the new Notes panel section in the running desktop app still pending.
 
-## 7. BYOS subscription agents (in progress, 7–8 Dec 2026)
+## 7. BYOS subscription agents & desktop low-memory mode (7–8 Dec 2026, merged `9a0f94fc`)
 
-Started parallel work on branch `feat/subscription-agents` after discovering Anthropic's third-party OAuth flow bills against extra usage instead of plan limits.
+Built on `feat/subscription-agents` and merged cleanly into `feat/playtest-sketch`:
 
-- Principle established: BYOS options must run on the user's existing subscription via the vendor's official CLI agent (Claude Code, Codex, etc.), never silently falling back to API keys or extra-usage billing.
-- Currently reworking daemon auth/runtime routing, error handling, and renderer onboarding flows to make CLI-backed subscription agents first-class and check Google/AGY usage policies.
+- **BYOS via vendor CLIs**: after Anthropic's third-party OAuth flow billed extra usage instead of plan limits, reworked provider/model auth, runtime routing, error presentation, and settings UI so subscription options steer to official CLI agents (Claude Code, Codex, Antigravity).
+- **Antigravity limit-resume default**: set Antigravity's "Continue after a usage limit resets" switch to default **off** in `src/daemon/agent-runtimes/settings.ts` (matching Google's usage policy), while keeping Claude Code, Codex, and OpenCode defaulting **on** and preserving explicit user toggles.
+- **Desktop low-memory mode**: added an opt-in aggressive low-memory launch profile (`src/shared/low-memory.ts`, `src/desktop/low-memory-mode.ts`, `--low-memory` / `OHMYGAME_LOW_MEMORY=1` / Settings toggle) trimming daemon Node flags, telemetry, browser views, and web-game player footprint.
+- Verified with 278 passing tests across `desktop-low-memory`, `browser-views`, `web-game-player`, `preview-lifecycle`, `agent-runtime-*`, `model-auth`, `app`, and `i18n-ui`, plus clean lint and typecheck.
 
 ## 8. Documentation, `jommi.fi` lab backfill, and Manfred repo rename (8 Dec 2026)
 
