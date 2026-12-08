@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Palette,
   Smartphone,
   Server,
@@ -57,7 +58,7 @@ import { isProjectDataPath, isProjectMediaPath } from "../shared/project-layout.
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { GameTuningPanel } from "./game-tuning-panel.js";
 import { PlaytestNotesPanel } from "./playtest-notes-panel.js";
-import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { createWorkspaceEntry, deleteWorkspaceEntry, setPreviewInputMap, setPreviewPicking, setPreviewQuickAsk, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
 import { captureElementImage } from "./page-capture.js";
 import { AssetThumbnail, WorkspaceAssetDialog, assetSortDetail, fileExtension, fileName, filterAssets, hasMediaType, libraryAssetOriginLabel, mediaTypeLabel, type BrowsableAsset, type MediaFilter, type ProjectAssetFilters } from "./asset-browser.js";
 import { sortAssets, type AssetSort } from "./asset-sort.js";
@@ -423,14 +424,26 @@ export function CodingWorkspace({
     try { await setPreviewSketching(project.id, gameClient, state); }
     catch { if (state === "drawing" || state === "finish") onSketchingChange?.(undefined); }
   }
+  async function openQuickAsk(): Promise<void> {
+    if (!project) return;
+    if (picking) void setPicking(false);
+    if (sketching) void setSketching("off");
+    previewStage.current?.querySelector("iframe")?.focus();
+    await setPreviewQuickAsk(project.id, gameClient, true).catch(() => undefined);
+  }
   const notesReady = !!project && preview?.status === "ready" && shows("preview") && !player.open;
-  // F1 leaves a note in the game, from the editor too.
+  // F1 leaves a note in the game, F2 opens Quick Ask, from the editor too.
   useEffect(() => {
     if (!notesReady || sketching) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "F1" || event.repeat) return;
-      event.preventDefault();
-      void setSketching("note");
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "F1") {
+        event.preventDefault();
+        void setSketching("note");
+      } else if (event.key === "F2") {
+        event.preventDefault();
+        void openQuickAsk();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -513,6 +526,7 @@ export function CodingWorkspace({
           onRestart={() => onRestart()}
           onTogglePicking={() => { if (sketching) void setSketching("off"); void setPicking(!picking); }}
           onToggleSketching={() => void setSketching(sketching ? "finish" : "drawing")}
+          onQuickAsk={() => void openQuickAsk()}
           onToggleAgentPlaytestWatch={() => void toggleAgentPlaytestWatch()}
           onViewportChange={setViewport}
         />
@@ -659,6 +673,7 @@ function PreviewControls({
   onRestart,
   onTogglePicking,
   onToggleSketching,
+  onQuickAsk,
   onToggleAgentPlaytestWatch,
   onViewportChange,
 }: {
@@ -697,6 +712,8 @@ function PreviewControls({
   onTogglePicking: () => void;
   /** Freezes the game for drawing on, or attaches the drawing. */
   onToggleSketching: () => void;
+  /** Opens the fast in-game Quick Ask (F2) card. */
+  onQuickAsk: () => void;
   onToggleAgentPlaytestWatch: () => void;
   onViewportChange: (viewport: PreviewViewport) => void;
 }) {
@@ -711,6 +728,10 @@ function PreviewControls({
       <PanelTool id="sketch" menu={[{ label: t("workspace.sketchGame"), icon: <Pencil size="sm" />, checked: sketching, disabled: pickDisabled && !sketching, onSelect: onToggleSketching }]}>
         <IconButton size="sm" className="preview-pick-button" label={sketching ? t("workspace.attachSketch") : t("workspace.sketchGame")}
           active={sketching} disabled={pickDisabled && !sketching} onClick={onToggleSketching}><Pencil size="sm" /></IconButton>
+      </PanelTool>
+      <PanelTool id="quick-ask" menu={[{ label: t("workspace.quickAsk"), icon: <Sparkles size="sm" />, disabled: pickDisabled, onSelect: onQuickAsk }]}>
+        <IconButton size="sm" className="preview-pick-button" label={t("workspace.quickAsk")}
+          disabled={pickDisabled} onClick={onQuickAsk}><Sparkles size="sm" /></IconButton>
       </PanelTool>
       {onToggleNotes ? <PanelTool id="notes" menu={[{ label: t("playtestNotes.notes"), icon: <ClipboardList size="sm" />, checked: notesOpen, onSelect: onToggleNotes }]}>
         {openNotes

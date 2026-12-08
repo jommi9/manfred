@@ -1604,6 +1604,7 @@ const zhCN: typeof en = {
     pickHint: "点游戏里的元素把它加入对话 · Esc 取消",
     sketchGame: "在游戏画面上标注",
     attachSketch: "把标注加入对话",
+    quickAsk: "快速提问 (F2)",
     agentPlaytest: "AI 试玩",
     moreActions: "更多",
     openInBrowser: "在浏览器中打开",

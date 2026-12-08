@@ -10,6 +10,7 @@ import {
 import { createServer } from "node:net";
 import path from "node:path";
 import type { PlaytestNoteReport } from "./playtest-notes.js";
+import type { QuickAskReply, QuickAskReport } from "./quick-ask.js";
 import type { PreviewSketchState, ProjectState } from "../shared/contracts.js";
 import type { RuntimeEventBus } from "../shared/events.js";
 import {
@@ -56,6 +57,8 @@ interface PreviewOptions {
    */
   /** A note the person left in a page of the game; see `PreviewProxy`'s `onNote`. */
   onNote?: (project: ProjectState, client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
+  /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
+  onQuickAsk?: (project: ProjectState, client: string, report: QuickAskReport, signal: AbortSignal) => Promise<QuickAskReply>;
   /** Keeps a project's tuned values; see src/daemon/game-tuning.ts. */
   tuning?: {
     refresh(project: ProjectState): Promise<void>;
@@ -206,6 +209,14 @@ export class PreviewManager {
     const proxy = this.#proxies.get(project.id);
     if (!proxy || project.preview.status !== "ready") return false;
     proxy.setSketching(client, state);
+    return true;
+  }
+
+  /** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page; false when no preview is running. */
+  setQuickAsk(project: ProjectState, client: string, open: boolean): boolean {
+    const proxy = this.#proxies.get(project.id);
+    if (!proxy || project.preview.status !== "ready") return false;
+    proxy.setQuickAsk(client, open);
     return true;
   }
 
@@ -668,6 +679,9 @@ export class PreviewManager {
             if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)
               this.options.onNote?.(project, client, note, asked);
           },
+          onQuickAsk: this.options.onQuickAsk
+            ? (client, report, signal) => this.options.onQuickAsk!(project, client, report, signal)
+            : undefined,
           onNavigation: (client, source, pathname) => {
             if (
               !proxyHandle ||

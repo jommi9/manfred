@@ -1623,6 +1623,7 @@ const en = {
     pickHint: "Click an element in the game to add it to the chat · Esc to cancel",
     sketchGame: "Sketch on the game",
     attachSketch: "Attach sketch to the chat",
+    quickAsk: "Quick Ask (F2)",
     agentPlaytest: "AI playtest",
     moreActions: "More",
     openInBrowser: "Open in browser",

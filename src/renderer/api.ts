@@ -2065,6 +2065,10 @@ export async function setPreviewPicking(projectId: string, client: string, activ
 export async function setPreviewSketching(projectId: string, client: string, state: PreviewSketchState): Promise<void> {
   await request(`/projects/${projectId}/preview/sketching`, { method: "PUT", body: JSON.stringify({ client, state }) });
 }
+/** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page. */
+export async function setPreviewQuickAsk(projectId: string, client: string, open: boolean): Promise<void> {
+  await request(`/projects/${projectId}/preview/quick-ask`, { method: "PUT", body: JSON.stringify({ client, open }) });
+}
 /** The notes the person left while playing, newest first. */
 export async function listPlaytestNotes(projectId: string): Promise<PlaytestNote[]> {
   return (await request<{ notes: PlaytestNote[] }>(`/projects/${projectId}/notes`)).notes;

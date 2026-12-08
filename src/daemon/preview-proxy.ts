@@ -3,6 +3,13 @@ import type { GamepadKeyMap } from "../shared/preview-input.js";
 import type { PreviewPick, PreviewSketchState } from "../shared/contracts.js";
 import { MAX_PLAYTEST_NOTE_REPORT_BYTES, playtestNoteReport, type PlaytestNoteReport } from "./playtest-notes.js";
 import {
+  MAX_QUICK_ASK_REQUEST_BYTES,
+  QuickAskError,
+  quickAskReport,
+  type QuickAskReply,
+  type QuickAskReport,
+} from "./quick-ask.js";
+import {
   PREVIEW_CLIENT_QUERY,
   PREVIEW_SOURCE_QUERY,
   previewPagePath,
@@ -33,6 +40,8 @@ export interface PreviewProxy {
   setPicking(client: string, active: boolean): void;
   /** Freezes a page's game for drawing on, attaches what is drawn, or puts the drawing away. */
   setSketching(client: string, state: PreviewSketchState): void;
+  /** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page. */
+  setQuickAsk(client: string, open: boolean): void;
   /** Asks one page's game to go back to a state it reported; false when the page isn't listening. */
   restore(client: string, state: unknown): boolean;
   /** The values the person's pages of the game should use; AI tests keep what is saved. */
@@ -66,6 +75,8 @@ export async function createPreviewProxy(
      * it may go to the next message; undefined when they put it away empty.
      */
     onNote?: (client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
+    /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
+    onQuickAsk?: (client: string, report: QuickAskReport, signal: AbortSignal) => Promise<QuickAskReply>;
   } = {},
 ): Promise<PreviewProxy> {
   const target = new URL(targetUrl);
@@ -218,10 +229,44 @@ export async function createPreviewProxy(
             outgoing.writeHead(403).end();
             return;
           }
-          const document = Number(
-            new URL(incoming.url, target).searchParams.get("document"),
-          );
-          void receiveBridgeMessage(incoming, new URL(incoming.url, target).searchParams.get("sketch") === "1")
+          const bridgeParams = new URL(incoming.url, target).searchParams;
+          const document = Number(bridgeParams.get("document"));
+          if (bridgeParams.get("ask") === "1") {
+            const context = documents.get(document);
+            if (closed || !context || clients.get(context.client) !== document || context.playtest) {
+              incoming.resume();
+              outgoing.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" })
+                .end(JSON.stringify({ error: "Quick Ask is unavailable on this page." }));
+              return;
+            }
+            if (!options.onQuickAsk) {
+              incoming.resume();
+              outgoing.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" })
+                .end(JSON.stringify({ error: "Quick Ask is not enabled." }));
+              return;
+            }
+            const onQuickAsk = options.onQuickAsk;
+            const controller = new AbortController();
+            incoming.once("close", () => { if (!outgoing.writableEnded) controller.abort(); });
+            void receiveQuickAskMessage(incoming)
+              .then(async (report) => {
+                options.onActivity?.(String(document), true);
+                const reply = await onQuickAsk(context.client, report, controller.signal);
+                if (!outgoing.writableEnded) {
+                  outgoing.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+                    .end(JSON.stringify(reply));
+                }
+              })
+              .catch((error: unknown) => {
+                if (outgoing.writableEnded) return;
+                const status = error instanceof QuickAskError ? error.statusCode : 400;
+                const message = error instanceof Error ? error.message : "Quick Ask failed.";
+                outgoing.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" })
+                  .end(JSON.stringify({ error: message }));
+              });
+            return;
+          }
+          void receiveBridgeMessage(incoming, bridgeParams.get("sketch") === "1")
             .then((message) => {
               const context = documents.get(document);
               if (message.type === "resume" && context)
@@ -556,6 +601,11 @@ export async function createPreviewProxy(
       const stream = document === undefined ? undefined : reloadStreams.get(document);
       stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, sketch: state })}\n\n`);
     },
+    setQuickAsk: (client, open) => {
+      const document = clients.get(client);
+      const stream = document === undefined || documents.get(document)?.playtest ? undefined : reloadStreams.get(document);
+      stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, quickAsk: open })}\n\n`);
+    },
     setTuning: (values) => {
       if (JSON.stringify(values) === JSON.stringify(tuning)) return;
       tuning = values;
@@ -653,6 +703,25 @@ function compilationMessage(body: string, pathname: string): string {
         .slice(0, MAX_PREVIEW_DIAGNOSTIC_LENGTH);
   } catch {}
   return `The preview could not compile ${pathname}. Check the preview's error details and project code.`;
+}
+
+async function receiveQuickAskMessage(incoming: IncomingMessage): Promise<QuickAskReport> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of incoming) {
+    size += chunk.length;
+    if (size > MAX_QUICK_ASK_REQUEST_BYTES) throw new QuickAskError("Quick Ask request is too large.", 413);
+    chunks.push(Buffer.from(chunk));
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new QuickAskError("Invalid Quick Ask payload.", 400);
+  }
+  const report = quickAskReport(parsed);
+  if (!report) throw new QuickAskError("Enter a question for Quick Ask.", 400);
+  return report;
 }
 
 type BridgeMessage = {
@@ -963,12 +1032,13 @@ const recordRewind = () => {
   rewindFrames.push(entry);
 };
 let sketch;
+let quickAsk;
 const sketchPoint = (event) => [event.clientX, event.clientY];
 // The last seconds of input, so a note says what the person was doing.
 const INPUT_WINDOW = 10_000;
 const inputLog = [];
 const logInput = (event) => {
-  if (sketch || !event.isTrusted || event.code === 'F1' || (event.type.startsWith('key') && event.repeat)) return;
+  if (sketch || quickAsk || !event.isTrusted || event.code === 'F1' || event.code === 'F2' || (event.type.startsWith('key') && event.repeat)) return;
   const entry = { t: performance.now(), type: event.type };
   if (event.type.startsWith('key')) entry.code = event.code;
   else Object.assign(entry, { button: event.button, x: event.clientX / Math.max(1, innerWidth), y: event.clientY / Math.max(1, innerHeight) });
@@ -1436,7 +1506,195 @@ const setSketching = (state, report = false, asked = true) => {
   if (finished || (wasAsked && (state === 'finish' || report))) send({ type: 'sketch', sketch: finished }, endpoint + '&sketch=1');
   if (finished) noteToast(wasAsked ? NOTE_LABELS.attached : NOTE_LABELS.saved);
 };
-// F1 leaves a note without leaving the game; F5 reloads it and keeps the person's place.
+// Fast in-game Quick Ask (F2): freezes the frame without leaving the game and asks Aineko directly.
+const onQuickAskKey = (event) => {
+  if (!quickAsk) return;
+  if (event.key === 'Escape' || event.code === 'F2') { swallow(event); setQuickAsk(false); return; }
+  if (!quickAsk.host.contains(event.target)) swallow(event);
+};
+const setQuickAsk = (open) => {
+  if (friend) return;
+  if (!open) {
+    if (!quickAsk) return;
+    quickAsk.abort?.abort();
+    window.removeEventListener('keydown', onQuickAskKey, true);
+    quickAsk.host.remove();
+    quickAsk = undefined;
+    releaseFrames();
+    return;
+  }
+  if (quickAsk) { quickAsk.input.focus(); return; }
+  if (sketch) setSketching('off', true);
+  setPicking(false);
+  releaseKeys();
+  if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;width:min(420px,calc(100vw - 32px));max-height:min(72vh,560px)';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = ':host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:#f5f5f7}*{box-sizing:border-box}.qa{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(18,19,23,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 16px 40px rgba(0,0,0,.5);backdrop-filter:blur(12px);max-height:min(72vh,560px)}.qa-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.qa-title{font-size:12px;font-weight:700;letter-spacing:.02em;display:flex;align-items:center;gap:6px}.qa-badge{font-size:10px;font-weight:600;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.12);color:#d4d4d8}.qa-close{all:unset;cursor:pointer;font-size:12px;color:#a1a1aa;padding:3px 7px;border-radius:6px}.qa-close:hover{background:rgba(255,255,255,.1);color:#fff}.qa-log{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:300px;padding-right:2px}.qa-msg{font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;padding:8px 10px;border-radius:10px}.qa-user{background:rgba(255,255,255,.1);align-self:flex-end;max-width:92%}.qa-assistant{background:rgba(255,107,53,.13);border:1px solid rgba(255,107,53,.32);align-self:stretch}.qa-meta{font-size:11px;color:#a1a1aa;margin-top:4px}.qa-err{font-size:12px;color:#fca5a5;padding:6px 8px;border-radius:8px;background:rgba(239,68,68,.15)}.qa-actions{display:flex;gap:6px;flex-wrap:wrap}.qa-btn{all:unset;cursor:pointer;font-size:12px;font-weight:600;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.11);color:#f5f5f7}.qa-btn:hover{background:rgba(255,255,255,.2)}.qa-btn.primary{background:' + SKETCH_COLOR + ';color:#fff}.qa-btn.primary:hover{filter:brightness(1.08)}.qa-btn:disabled{opacity:.45;cursor:default}.qa-form{display:flex;gap:6px;align-items:flex-end}.qa-input{flex:1;min-height:38px;max-height:110px;resize:vertical;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font:13px/1.35 system-ui,-apple-system,sans-serif;outline:none}.qa-input:focus{border-color:' + SKETCH_COLOR + '}';
+  const box = document.createElement('div');
+  box.className = 'qa';
+  const head = document.createElement('div');
+  head.className = 'qa-head';
+  const title = document.createElement('div');
+  title.className = 'qa-title';
+  const badge = document.createElement('span');
+  badge.className = 'qa-badge';
+  badge.textContent = 'F2';
+  title.append('Quick Ask', badge);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'qa-close';
+  closeBtn.textContent = 'Esc';
+  closeBtn.addEventListener('click', () => setQuickAsk(false));
+  head.append(title, closeBtn);
+  const log = document.createElement('div');
+  log.className = 'qa-log';
+  log.style.display = 'none';
+  const actions = document.createElement('div');
+  actions.className = 'qa-actions';
+  actions.style.display = 'none';
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'qa-btn';
+  saveBtn.textContent = 'Save as note';
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'qa-btn';
+  copyBtn.textContent = 'Copy answer';
+  actions.append(saveBtn, copyBtn);
+  const form = document.createElement('div');
+  form.className = 'qa-form';
+  const input = document.createElement('textarea');
+  input.className = 'qa-input';
+  input.rows = 1;
+  input.placeholder = 'Ask Aineko about the game, a value, or jot an idea…';
+  const askBtn = document.createElement('button');
+  askBtn.type = 'button';
+  askBtn.className = 'qa-btn primary';
+  askBtn.textContent = 'Ask';
+  form.append(input, askBtn);
+  box.append(head, log, actions, form);
+  root.append(style, box);
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'wheel', 'touchstart', 'touchend', 'click', 'keydown', 'keyup']) {
+    host.addEventListener(type, (event) => event.stopPropagation());
+  }
+  const stateSnapshot = gameState();
+  const inputsSnapshot = inputLog.slice();
+  const at = performance.now();
+  quickAsk = { host, input, log, actions, askBtn, saveBtn, copyBtn, history: [], state: stateSnapshot, inputs: inputsSnapshot, at, pending: false };
+  const renderHistory = (errorText) => {
+    log.textContent = '';
+    log.style.display = quickAsk.history.length || errorText ? 'flex' : 'none';
+    for (const item of quickAsk.history) {
+      const el = document.createElement('div');
+      el.className = 'qa-msg ' + (item.role === 'user' ? 'qa-user' : 'qa-assistant');
+      el.textContent = item.text;
+      if (item.meta) {
+        const meta = document.createElement('div');
+        meta.className = 'qa-meta';
+        meta.textContent = item.meta;
+        el.append(meta);
+      }
+      log.append(el);
+    }
+    if (errorText) {
+      const err = document.createElement('div');
+      err.className = 'qa-err';
+      err.textContent = errorText;
+      log.append(err);
+    }
+    actions.style.display = quickAsk.history.length ? 'flex' : 'none';
+    log.scrollTop = log.scrollHeight;
+  };
+  const submit = async () => {
+    if (!quickAsk || quickAsk.pending) return;
+    const question = input.value.trim();
+    if (!question) return;
+    const prior = quickAsk.history.map(({ role, text }) => ({ role, text }));
+    quickAsk.history.push({ role: 'user', text: question });
+    input.value = '';
+    quickAsk.pending = true;
+    askBtn.disabled = true;
+    askBtn.textContent = '…';
+    renderHistory();
+    const controller = new AbortController();
+    quickAsk.abort = controller;
+    try {
+      const frame = quickAsk.frame ? { image: quickAsk.frame.frame.toDataURL('image/jpeg', 0.78), width: quickAsk.frame.frame.width, height: quickAsk.frame.frame.height } : undefined;
+      const response = await fetch(endpoint + '&ask=1', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          question,
+          history: prior,
+          path: location.pathname + location.search + location.hash,
+          viewport: { width: innerWidth, height: innerHeight },
+          inputs: quickAsk.inputs.map((item) => ({ ...item, t: (item.t - quickAsk.at) / 1000 })),
+          ...(quickAsk.state !== undefined ? { state: quickAsk.state } : {}),
+          ...(frame ? { frame } : {}),
+        }),
+        signal: controller.signal,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!quickAsk) return;
+      if (!response.ok || typeof payload.answer !== 'string') {
+        renderHistory(payload.error || ('Quick Ask failed (' + response.status + ')'));
+      } else {
+        const sec = typeof payload.durationMs === 'number' ? (payload.durationMs / 1000).toFixed(1) + 's' : '';
+        const meta = [payload.model, sec].filter(Boolean).join(' · ');
+        quickAsk.history.push({ role: 'assistant', text: payload.answer, meta });
+        renderHistory();
+      }
+    } catch (error) {
+      if (quickAsk && !controller.signal.aborted) renderHistory(error instanceof Error ? error.message : 'Quick Ask failed.');
+    } finally {
+      if (quickAsk) {
+        quickAsk.pending = false;
+        quickAsk.abort = undefined;
+        askBtn.disabled = false;
+        askBtn.textContent = 'Ask';
+        input.focus();
+      }
+    }
+  };
+  askBtn.addEventListener('click', () => void submit());
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); setQuickAsk(false); }
+    else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); }
+  });
+  copyBtn.addEventListener('click', () => {
+    const last = [...(quickAsk?.history || [])].reverse().find((item) => item.role === 'assistant');
+    if (last && navigator.clipboard?.writeText) void navigator.clipboard.writeText(last.text).then(() => noteToast('Copied answer'), () => {});
+  });
+  saveBtn.addEventListener('click', () => {
+    if (!quickAsk) return;
+    const summary = quickAsk.history.map((item) => (item.role === 'user' ? 'Q: ' : 'A: ') + item.text).join('\\n\\n');
+    const captured = quickAsk.frame || captureFrame();
+    const note = {
+      text: summary.slice(0, 4000),
+      viewport: { width: innerWidth, height: innerHeight },
+      pageTime: quickAsk.at / 1000,
+      shapes: [],
+      inputs: quickAsk.inputs.map((item) => ({ ...item, t: (item.t - quickAsk.at) / 1000 })),
+      ...(quickAsk.state !== undefined ? { state: quickAsk.state } : {}),
+      frame: { image: captured.frame.toDataURL('image/jpeg', 0.85), width: captured.frame.width, height: captured.frame.height },
+    };
+    send({ type: 'sketch', sketch: note }, endpoint + '&sketch=1');
+    setQuickAsk(false);
+    noteToast(NOTE_LABELS.saved);
+  });
+  document.documentElement.append(host);
+  window.addEventListener('keydown', onQuickAskKey, true);
+  input.focus();
+  nativeFrame(() => {
+    if (!quickAsk || quickAsk.host !== host) return;
+    quickAsk.frame = captureFrame();
+    frozen = true;
+  });
+};
+// F1 leaves a note without leaving the game; F2 opens Quick Ask; F5 reloads it and keeps the person's place.
 window.addEventListener('keydown', (event) => {
   if (!event.isTrusted) return;
   if (event.code === 'F5' && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -1447,8 +1705,14 @@ window.addEventListener('keydown', (event) => {
     } else reloadKeepingPlace();
     return;
   }
+  if (!friend && event.code === 'F2' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    swallow(event);
+    setQuickAsk(!quickAsk);
+    return;
+  }
   if (event.code !== 'F1') return;
   swallow(event);
+  if (quickAsk) setQuickAsk(false);
   if (!sketch) setSketching('drawing', false, false);
 }, true);
 // A friend has no F1 on a phone: a small button in the corner opens the note instead.
@@ -1576,6 +1840,7 @@ const connectReload = () => {
     if (typeof state.pick === 'boolean') setPicking(state.pick);
     if (state.sketch === 'note') setSketching('drawing', false, false);
     else if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
+    if (typeof state.quickAsk === 'boolean') setQuickAsk(state.quickAsk);
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);
     if (state.restore !== undefined) restoreGame(state.restore);

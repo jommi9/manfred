@@ -78,6 +78,7 @@ import { createGameUseTool } from "./playtest-tools.js";
 import { ExternalMcpService } from "./external-mcp.js";
 import { generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generateGameIdea, generateProjectName } from "./text-generation.js";
 import { TextModels } from "./text-models.js";
+import { answerQuickAsk } from "./quick-ask.js";
 import { ProjectNaming, type ProjectNameGenerator } from "./project-naming.js";
 import { resolveCanvasTextReferences } from "./canvas-text-references.js";
 import type { CanvasDocumentGenerationRequest, CanvasDocumentDetail } from "../shared/canvas-document.js";
@@ -710,6 +711,11 @@ export function createApp(options: AppOptions = {}) {
         if (asked) events.publish(project.id, "preview.noted", { client, chat: true });
         app.log.warn({ err: error }, "A playtest note could not be saved");
       });
+    },
+    onQuickAsk: async (project, _client, report, signal) => {
+      const tuning = await gameTuning.state(project).catch(() => undefined);
+      const diagnostics = project.preview.diagnostics ?? (project.preview.diagnostic ? [project.preview.diagnostic] : undefined);
+      return answerQuickAsk(textModels, project, report, { diagnostics, tuning: tuning?.draft }, signal);
     },
     webBuild: (project, signal, log) => buildWebPreview({ folder: project.workspacePath, services: pluginServices, signal, onProgress: log }),
   });
@@ -5067,6 +5073,18 @@ export function createApp(options: AppOptions = {}) {
       const project = projects.get(request.params.projectId);
       if (!project) return reply.code(404).send({ error: "Project not found" });
       if (!previews.setSketching(project, request.body.client, request.body.state) && (request.body.state === "drawing" || request.body.state === "note"))
+        return reply.code(409).send({ error: "The preview is not running" });
+      return reply.code(204).send();
+    },
+  );
+  // Opens or closes the fast in-game Quick Ask (F2) overlay on a preview page.
+  app.put<{ Params: { projectId: string }; Body: { client: string; open: boolean } }>(
+    "/projects/:projectId/preview/quick-ask",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["client", "open"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" }, open: { type: "boolean" } } } } },
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      if (!previews.setQuickAsk(project, request.body.client, request.body.open) && request.body.open)
         return reply.code(409).send({ error: "The preview is not running" });
       return reply.code(204).send();
     },

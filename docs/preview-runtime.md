@@ -344,6 +344,26 @@ agent to add both when no note has a state.
   game as it is anyway.
 - The page says whether going back worked, failed or isn't possible yet.
 
+### Fast in-game Quick Ask (`F2`)
+
+Pressing **F2** in the running game (or in the editor while the Game panel shows
+it, or clicking the Game panel's **Quick Ask** button) freezes the game without
+leaving play and opens a floating Quick Ask card in the preview bridge's shadow
+root.
+
+- Each question posts to the bridge's `ask=1` endpoint with the question, short
+  follow-up history in the card, the frozen frame, the last 10 seconds of input,
+  and `window.__OHMYGAME_STATE__()` when defined.
+- The daemon answers through `TextModels` (`src/daemon/quick-ask.ts`) using the
+  project's default model (Pi model or sealed coding-agent turn), grounded in
+  live tuning drafts, recent preview diagnostics, and a compact keyword-matched
+  slice of workspace source files.
+- Inside the card, **Save as note** stores the Q&A and frozen frame straight
+  into `.ohmygame/local/notes/` so it can be sent to the full coding agent
+  later; **Escape** or **F2** closes the card and resumes play.
+- Quick Ask is unavailable on AI playtest pages (`403`) and disabled in friend
+  playtest links.
+
 ## Native plugin preview
 
 A plugin project type with `preview: "native"`, such as
