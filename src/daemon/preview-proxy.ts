@@ -739,12 +739,15 @@ function incomingUrlClient(
 export function previewBridgeScript(
   documentId: number,
   context?: { client: string; source: PreviewPageSource },
+  /** Set in a game shared by a playtest link: no editor is behind it, and notes go to the link's inbox. */
+  friend?: { notes: string; build?: string },
 ): string {
   return `
 (() => {
 const limit = ${MAX_PREVIEW_DIAGNOSTIC_LENGTH};
 const endpoint = ${JSON.stringify(`${BRIDGE_PATH}?document=${documentId}`)};
 const context = ${JSON.stringify(context ?? { client: "default", source: "external" })};
+const friend = ${JSON.stringify(friend ?? null)};
 let pending = Promise.resolve();
 let revision;
 const path = () => {
@@ -754,7 +757,27 @@ const path = () => {
   url.searchParams.delete('ohmygamePlaytest');
   return url.pathname + url.search + url.hash;
 };
+// A shared game tells nobody what its player does: only a note the player sends leaves the page,
+// with the game's last errors, and it goes to the link's inbox.
+const friendErrors = [];
+const FRIEND_NAME_KEY = 'ohmygame:playtest-name';
+const friendName = () => { try { return (localStorage.getItem(FRIEND_NAME_KEY) || '').slice(0, 40); } catch { return ''; } };
+const friendSend = (message) => {
+  if (message.type === 'diagnostic') {
+    if (message.diagnostic === null) friendErrors.length = 0;
+    else if (message.diagnostic) { friendErrors.push(message.diagnostic); if (friendErrors.length > 10) friendErrors.shift(); }
+  }
+  if (message.type !== 'sketch' || !message.sketch) return Promise.resolve();
+  const body = JSON.stringify({ ...message.sketch, path: path(), from: { name: friendName(), build: friend.build }, diagnostics: friendErrors.slice() });
+  const post = () => fetch(new URL(friend.notes, location.href), { method: 'POST', headers: { 'content-type': 'application/json' }, body }).then((response) => {
+    if (!response.ok) throw new Error(String(response.status));
+  });
+  // Once more after a moment: a phone's connection comes and goes.
+  return post().catch(() => new Promise((resolve) => setTimeout(resolve, 3000)).then(post))
+    .then(() => noteToast(NOTE_LABELS.sent), () => noteToast(NOTE_LABELS.sendFailed, 4000));
+};
 const send = (message, url = endpoint) => {
+  if (friend) return friendSend(message);
   pending = pending.then(async () => {
     const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...message, path: path() }) });
     if (!response.ok) return;
@@ -791,9 +814,11 @@ window.addEventListener('ohmygame:preview-source', (event) => {
 window.addEventListener('popstate', () => send({ type: 'navigation' }));
 window.addEventListener('hashchange', () => send({ type: 'navigation' }));
 window.addEventListener('pageshow', () => { void send({ type: 'resume' }).then(connectReload); });
-window.addEventListener('pagehide', () => navigator.sendBeacon(endpoint, JSON.stringify({ type: 'close' })));
-setInterval(() => send({ type: 'heartbeat' }), 20_000);
-send({ type: 'heartbeat' });
+if (!friend) {
+  window.addEventListener('pagehide', () => navigator.sendBeacon(endpoint, JSON.stringify({ type: 'close' })));
+  setInterval(() => send({ type: 'heartbeat' }), 20_000);
+  send({ type: 'heartbeat' });
+}
 // Picking: the next click names an element for the agent instead of reaching the game.
 let picking = false;
 let outline;
@@ -890,6 +915,14 @@ const NOTE_LABELS = /^zh/i.test(navigator.language || '') ? {
   rewindHint: '← → rewinds the last seconds', playFrom: 'Play from here', restored: 'Back where you were',
   cantRestore: "This game can't go back to a moment yet", restoreFailed: "Couldn't go back to that moment",
 };
+// What a friend reads in a shared game: the note goes to the game's maker, and nothing needs a keyboard.
+if (friend) Object.assign(NOTE_LABELS, /^zh/i.test(navigator.language || '') ? {
+  save: '发送', hint: '在画面上画一画，写一句话，然后发给作者。', saved: '发送中……', sent: '已发送，谢谢！', sendFailed: '没能发送，请检查网络后再试',
+  name: '你的名字（可不填）', leave: '留言', rewindHint: '拖动滑块可以回到几秒前', invite: '想说点什么？随时点右上角的"留言"。',
+} : {
+  save: 'Send', hint: 'Draw on the picture, write a line, and send it to the maker.', saved: 'Sending…', sent: 'Sent. Thank you!', sendFailed: "Couldn't send. Check your connection and try again.",
+  name: 'Your name (optional)', leave: 'Feedback', rewindHint: 'Rewind goes back a few seconds.', invite: 'Something to say about the game? Tap Feedback at any time.',
+});
 // Rewind: the last seconds of the game, a few frames a second, so a note can go back to the
 // moment it is about. Copied right after the game's own frame, like the freeze, and into a
 // few canvases that are reused, so recording costs one small copy now and then.
@@ -1020,7 +1053,9 @@ const paintSketch = () => {
 const SKETCH_TOOLS = { Digit1: 'pen', Digit2: 'arrow', Digit3: 'box' };
 const setSketchTool = (tool) => { if (sketch) { sketch.tool = tool; sketch.card.update(); } };
 const undoSketch = () => { if (sketch) { sketch.strokes.pop(); paintSketch(); } };
-const focusNote = () => { try { sketch?.card.text.focus({ preventScroll: true }); } catch {} };
+// On a touch screen, focusing the text brings up the keyboard over the picture, so a friend's note waits for a tap.
+const touchFriend = !!friend && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const focusNote = () => { if (touchFriend) return; try { sketch?.card.text.focus({ preventScroll: true }); } catch {} };
 // The note's card sits in its own shadow root, so the game's styles don't reach it
 // and what happens in it stops there instead of reaching the game.
 const CARD_STYLE = ':host{all:initial;cursor:auto}.card{box-sizing:border-box;width:100%;padding:10px;border-radius:12px;background:rgba(20,20,24,.92);color:#f4f4f5;font:13px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}'
@@ -1029,6 +1064,8 @@ const CARD_STYLE = ':host{all:initial;cursor:auto}.card{box-sizing:border-box;wi
   + 'button.on{background:' + SKETCH_COLOR + ';color:#fff}button.save{background:#fff;color:#111;font-weight:600}'
   + 'textarea{box-sizing:border-box;width:100%;resize:none;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(0,0,0,.35);color:inherit;font:inherit;padding:7px 9px;outline:none}textarea:focus{border-color:' + SKETCH_COLOR + '}'
   + '.hint{margin-top:6px;font-size:11.5px;opacity:.65}'
+  + 'input.name{box-sizing:border-box;width:100%;margin-bottom:8px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(0,0,0,.35);color:inherit;font:inherit;padding:6px 9px;outline:none}input.name:focus{border-color:' + SKETCH_COLOR + '}'
+  + (touchFriend ? '.card{font-size:16px}button{padding:8px 12px}.hint{display:none}textarea{min-height:0}' : '')
   + '.rewind span{opacity:.75}.rewind input{flex:1;accent-color:' + SKETCH_COLOR + '}.rewind .when{min-width:52px;text-align:right;font-variant-numeric:tabular-nums;opacity:1}';
 const makeNoteCard = () => {
   const host = document.createElement('div');
@@ -1049,7 +1086,7 @@ const makeNoteCard = () => {
     row.append(element);
     return element;
   };
-  const tools = ['pen', 'arrow', 'box'].map((tool, index) => [tool, button((index + 1) + ' ' + NOTE_LABELS[tool], '', () => setSketchTool(tool))]);
+  const tools = ['pen', 'arrow', 'box'].map((tool, index) => [tool, button((friend ? '' : (index + 1) + ' ') + NOTE_LABELS[tool], '', () => setSketchTool(tool))]);
   button(NOTE_LABELS.undo, '', undoSketch);
   const grow = document.createElement('span');
   grow.className = 'grow';
@@ -1075,11 +1112,29 @@ const makeNoteCard = () => {
   const hint = document.createElement('div');
   hint.className = 'hint';
   card.append(row, scrub, text, hint);
+  if (friend) {
+    // Who the note is from, kept in this browser so it is asked once.
+    const name = document.createElement('input');
+    name.className = 'name';
+    name.maxLength = 40;
+    name.placeholder = NOTE_LABELS.name;
+    name.autocomplete = 'nickname';
+    name.value = friendName();
+    name.addEventListener('input', () => { try { localStorage.setItem(FRIEND_NAME_KEY, name.value.trim().slice(0, 40)); } catch {} });
+    card.insertBefore(name, text);
+    // The on-screen keyboard covers the bottom of the page: the card stays above it.
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const place = () => { host.style.bottom = Math.max(16, innerHeight - viewport.height - viewport.offsetTop + 8) + 'px'; };
+      viewport.addEventListener('resize', place);
+      viewport.addEventListener('scroll', place);
+    }
+  }
   root.append(style, card);
   text.addEventListener('keydown', (event) => {
     const empty = !text.value;
     if (event.key === 'Escape') { event.preventDefault(); setSketching('off', true); }
-    else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); setSketching('finish'); }
+    else if (event.key === 'Enter' && !event.shiftKey && !touchFriend) { event.preventDefault(); setSketching('finish'); }
     // Until something is written, the drawing keys work here too.
     else if (empty && (event.code === 'KeyZ' || event.key === 'Backspace') && !event.altKey) { event.preventDefault(); undoSketch(); }
     else if (empty && SKETCH_TOOLS[event.code] && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setSketchTool(SKETCH_TOOLS[event.code]); }
@@ -1260,13 +1315,15 @@ const leadupSheet = (moment, current) => {
   });
   return encodeFrame(sheet);
 };
-const noteToast = (text) => {
-  const toast = document.createElement('div');
+let shownToast;
+const noteToast = (text, shown = 1100) => {
+  shownToast?.remove();
+  const toast = shownToast = document.createElement('div');
   toast.textContent = text;
-  toast.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:999px;background:rgba(20,20,24,.9);color:#fff;font:600 13px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;transition:opacity .3s';
+  toast.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;max-width:calc(100vw - 32px);padding:8px 14px;border-radius:18px;text-align:center;background:rgba(20,20,24,.9);color:#fff;font:600 13px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none;transition:opacity .3s';
   document.documentElement.append(toast);
-  setTimeout(() => { toast.style.opacity = '0'; }, 1100);
-  setTimeout(() => toast.remove(), 1500);
+  setTimeout(() => { toast.style.opacity = '0'; }, shown);
+  setTimeout(() => toast.remove(), shown + 400);
 };
 // Keeping the person's place: a game that defines window.__OHMYGAME_RESTORE__(state) beside
 // __OHMYGAME_STATE__ comes back where it was after a reload for new code or F5 in the game, and
@@ -1352,6 +1409,7 @@ const setSketching = (state, report = false, asked = true) => {
     sketch = { layer, view, card, asked, tool: 'pen', strokes: [], at: performance.now(), inputs: inputLog.slice(), state: gameState(), rewind, index: rewind.length };
     card.update();
     document.documentElement.append(view, layer, card.host);
+    if (friendHost) friendHost.style.display = 'none';
     document.documentElement.style.cursor = 'crosshair';
     listenSketch('addEventListener');
     focusNote();
@@ -1372,6 +1430,7 @@ const setSketching = (state, report = false, asked = true) => {
   sketch.view.remove();
   sketch.card.host.remove();
   sketch = undefined;
+  if (friendHost) friendHost.style.display = '';
   document.documentElement.style.cursor = '';
   releaseFrames();
   if (finished || (wasAsked && (state === 'finish' || report))) send({ type: 'sketch', sketch: finished }, endpoint + '&sketch=1');
@@ -1392,6 +1451,30 @@ window.addEventListener('keydown', (event) => {
   swallow(event);
   if (!sketch) setSketching('drawing', false, false);
 }, true);
+// A friend has no F1 on a phone: a small button in the corner opens the note instead.
+let friendHost;
+const friendButton = () => {
+  const host = friendHost = document.createElement('div');
+  host.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top, 0px));right:calc(10px + env(safe-area-inset-right, 0px));z-index:2147483644';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = ':host{all:initial}button{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(20,20,24,.72);color:#fff;font:600 13px/1 system-ui,-apple-system,sans-serif;border:1px solid rgba(255,255,255,.22);box-shadow:0 2px 10px rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;touch-action:manipulation}button:hover{background:rgba(20,20,24,.92)}i{width:8px;height:8px;border-radius:50%;background:' + SKETCH_COLOR + '}';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.append(document.createElement('i'), NOTE_LABELS.leave);
+  button.addEventListener('click', () => { if (!sketch) setSketching('drawing', false, false); });
+  // A press on the button is not a press in the game.
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'keydown', 'keyup']) host.addEventListener(type, (event) => event.stopPropagation());
+  root.append(style, button);
+  const mount = () => { if (!host.isConnected) document.documentElement.append(host); };
+  mount();
+  // A game that rebuilds the page takes the button with it.
+  setInterval(mount, 2000);
+  setTimeout(() => noteToast(NOTE_LABELS.invite, 4500), 1500);
+};
+if (friend) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', friendButton, { once: true }); else friendButton();
+}
 // The game's own setter, which may appear long after the page loads or be
 // replaced when the game restarts itself. Only ids and values reach it.
 const tuningWanted = new Map();
@@ -1482,7 +1565,7 @@ window.addEventListener('blur', releaseKeys);
 window.addEventListener('gamepaddisconnected', releaseKeys);
 let reloadEvents;
 const connectReload = () => {
-  if (reloadEvents && reloadEvents.readyState !== EventSource.CLOSED) return;
+  if (friend || (reloadEvents && reloadEvents.readyState !== EventSource.CLOSED)) return;
   reloadEvents = new EventSource(endpoint + '&events=1');
   // The daemon forgets who listens when the stream drops, so say it again.
   reloadEvents.onopen = () => { tuningReported = false; };

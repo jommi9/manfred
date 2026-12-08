@@ -100,6 +100,7 @@ the suites are `test/usage-stats.test.ts` and `test/usage-settings-ui.test.tsx`.
 | [runtime.md](runtime.md)                         | Process boundaries, toolchains, agent instructions, proxies, trust boundary, game use, persistence, and publishing.            |
 | [agent-runtimes.md](agent-runtimes.md) | Native runtime architecture, accepted design decisions, and validation boundaries. |
 | [preview-runtime.md](preview-runtime.md)         | Startup modes, dependency installation, leases, browser storage, and diagnostics.                                              |
+| [playtest-links.md](playtest-links.md)           | Sharing a game with friends by a link, their notes coming back, and the playtest host.                                         |
 | [runtime-recovery.md](runtime-recovery.md)       | Preview isolation, daemon supervision, reconnect behavior, and recovery scenarios.                                             |
 | [google-playground-multiplayer.md](google-playground-multiplayer.md) | Google Playground 风格的回合制与实时多人游戏发布、房间、账号和部署方案。 |
 | [canvas-agent.md](canvas-agent.md)               | Canvas files, concurrent editing, agent tools and media.                                                                       |

@@ -565,6 +565,12 @@ export interface PlaytestNote {
    * up to 8 frames from the seconds before it in one picture.
    */
   images: { frame: string; sketch?: string; leadup?: string };
+  /**
+   * Set on a note a friend left through the project's playtest link, and absent on the
+   * person's own: the name they gave, if any, and the upload of the game they played.
+   * Its words are someone else's.
+   */
+  from?: { name?: string; build?: string };
 }
 
 /**

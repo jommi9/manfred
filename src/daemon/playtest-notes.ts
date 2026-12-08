@@ -220,7 +220,7 @@ export class PlaytestNotes {
   async save(
     project: Project,
     report: PlaytestNoteReport,
-    context: { diagnostics?: PreviewDiagnostic[]; tuning?: Record<string, GameTuningScalar>; fromPage: boolean; now?: Date },
+    context: { diagnostics?: PreviewDiagnostic[]; tuning?: Record<string, GameTuningScalar>; fromPage: boolean; now?: Date; from?: PlaytestNote["from"] },
   ): Promise<PlaytestNote> {
     const now = context.now ?? new Date();
     if (context.fromPage) {
@@ -258,6 +258,7 @@ export class PlaytestNotes {
       ...(context.diagnostics?.length ? { diagnostics: context.diagnostics.slice(0, 10) } : {}),
       ...(context.tuning && Object.keys(context.tuning).length ? { tuning: context.tuning } : {}),
       images,
+      ...(context.from ? { from: context.from } : {}),
     };
     await this.#write(folder, note);
     return note;

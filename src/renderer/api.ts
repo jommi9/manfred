@@ -6,6 +6,7 @@ import type { PluginMediaKind, PluginMediaModelList, PluginSave3DModel } from ".
 export { MODELS_CHANGED_EVENT, notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { GameTuningScalar, GameTuningState } from "../shared/game-tuning.js";
 import type { PlaytestNote, PreviewSketchState } from "../shared/contracts.js";
+import type { PlaytestHostState, PlaytestLinkPull, PlaytestLinkState } from "../shared/playtest-link.js";
 import { diagnosticsFileName } from "../shared/diagnostics.js";
 import { PROJECT_ARCHIVE_CONTENT_TYPE } from "../shared/project-archive.js";
 import type { CommunityCommentPage, CommunityGameStats, CommunityGamesQuery, CommunityProfile, CreateCommunityCommentResult, GameNameAvailability, PublishContents } from "../shared/publish-v1.js";
@@ -2091,6 +2092,24 @@ export async function fetchPlaytestNoteImage(projectId: string, note: Pick<Playt
   if (!response.ok) throw await responseError(response);
   const type = name.endsWith(".png") ? "image/png" : "image/jpeg";
   return new File([await response.blob()], `game-note-${note.id}-${name}`, { type });
+}
+/** The project's playtest link, if it has one, and whether a playtest host is set up. */
+export function getPlaytestLink(projectId: string): Promise<PlaytestLinkState> {
+  return request(`/projects/${projectId}/playtest-link`);
+}
+/** Builds the game and uploads it; the link stays the same from one upload to the next. */
+export function sharePlaytestLink(projectId: string): Promise<PlaytestLinkState> {
+  return request(`/projects/${projectId}/playtest-link`, { method: "POST" });
+}
+export function endPlaytestLink(projectId: string): Promise<PlaytestLinkState> {
+  return request(`/projects/${projectId}/playtest-link`, { method: "DELETE" });
+}
+/** Brings the notes friends left on the link into the project's notes. */
+export function pullPlaytestNotes(projectId: string): Promise<PlaytestLinkPull> {
+  return request(`/projects/${projectId}/playtest-link/notes`, { method: "POST" });
+}
+export function setPlaytestHost(url: string, key: string): Promise<PlaytestHostState> {
+  return request("/playtest-host", { method: "PUT", body: JSON.stringify({ url, key }) });
 }
 export async function releasePreview(projectId: string, leaseId: string): Promise<void> {
   await request(`/projects/${projectId}/preview/leases/${leaseId}`, { method: "DELETE" });

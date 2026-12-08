@@ -318,6 +318,10 @@ note away and lets the game go on.
   them; `GET /projects/:id/notes/:noteId/images/:name` serves their pictures.
 - HTML drawn over the game, such as a menu, isn't in the copy; the person's
   drawing is. Input the gamepad map presses for the person isn't in the presses.
+- Friends leave notes too, through a [playtest link](playtest-links.md): the
+  game as it builds, on a host the person owns, with this note card in it.
+  Their notes arrive in the same folder with `from` set and show under the
+  Notes panel's Friends tab.
 
 #### Going back to a moment
 
