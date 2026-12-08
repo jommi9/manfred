@@ -1,6 +1,6 @@
 # Manfred
 
-Personal fork of [OhMyGame](https://github.com/WhiteTowerAI/ohmygame) (`jommi9/ohmygame`), combining OhMyGame's AI game-making studio with the rapid-iteration playtesting workflow from **PlayLoop Harness** (`~/projects/experiments/playloop-harness`).
+Personal fork of [OhMyGame](https://github.com/WhiteTowerAI/ohmygame) (`jommi9/manfred`), combining OhMyGame's AI game-making studio with the rapid-iteration playtesting workflow from **PlayLoop Harness** (`~/projects/experiments/playloop-harness`).
 
 The app is branded **Manfred** and its built-in agent is **Aineko** (via [src/shared/brand.ts](../src/shared/brand.ts)).
 

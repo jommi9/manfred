@@ -61,7 +61,8 @@ Started parallel work on branch `feat/subscription-agents` after discovering Ant
 - Principle established: BYOS options must run on the user's existing subscription via the vendor's official CLI agent (Claude Code, Codex, etc.), never silently falling back to API keys or extra-usage billing.
 - Currently reworking daemon auth/runtime routing, error handling, and renderer onboarding flows to make CLI-backed subscription agents first-class and check Google/AGY usage policies.
 
-## 8. Documentation & `jommi.fi` lab backfill (8 Dec 2026)
+## 8. Documentation, `jommi.fi` lab backfill, and Manfred repo rename (8 Dec 2026)
 
 - Wrote [MANFRED.md](MANFRED.md) and backfilled this devlog in an isolated docs worktree (`docs/manfred-design-devlog`) to avoid colliding with active work on `feat/subscription-agents`.
 - Added Manfred to `jommi.fi` under `/experiments/manfred/` with backfilled version milestones and linked Claude Code session IDs.
+- Renamed the GitHub repository from `jommi9/ohmygame` to `jommi9/manfred` and set desktop packaging (`electron-builder.yml` `productName`) and page `<title>` to **Manfred**.
