@@ -2246,6 +2246,27 @@ describe("web build export", () => {
     expect(built.rawPayload.includes("build.mjs")).toBe(false);
   }, 20_000);
 
+  it("takes the dist a game made itself when its package.json only serves it", async () => {
+    const app = await createBuildApp();
+    const project = (await app.inject({ method: "POST", url: "/projects", payload: { name: "Served", type: "web-game" } })).json();
+    await writeFile(path.join(project.workspacePath, "package.json"), JSON.stringify({ scripts: { dev: "python3 serve.py $PORT" } }));
+    await writeFile(path.join(project.workspacePath, "index.html"), '<meta http-equiv="refresh" content="0; url=game/index.html">');
+
+    const before = await app.inject({ method: "POST", url: `/projects/${project.id}/build` });
+    expect(before.statusCode).toBe(409);
+    expect(before.json().error).toContain("dist folder");
+
+    await mkdir(path.join(project.workspacePath, "dist", "vendor"), { recursive: true });
+    await writeFile(path.join(project.workspacePath, "dist", "index.html"), "made by the game's own script");
+    await writeFile(path.join(project.workspacePath, "dist", "vendor", "three.module.js"), "export {};");
+    const built = await app.inject({ method: "POST", url: `/projects/${project.id}/build` });
+
+    expect(built.statusCode, built.body).toBe(200);
+    expect(built.rawPayload.includes("vendor/three.module.js")).toBe(true);
+    expect(built.rawPayload.includes("package.json")).toBe(false);
+    expect(built.rawPayload.includes("dist/")).toBe(false);
+  }, 20_000);
+
   it("builds a nested game with its workspace manager and root dependencies", async () => {
     const app = await createBuildApp();
     const project = (await app.inject({ method: "POST", url: "/projects", payload: { name: "Workspace", type: "web-game" } })).json();

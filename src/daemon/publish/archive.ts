@@ -142,7 +142,7 @@ export class ArtifactBuilder {
         ? await publishStartupDirectory(project)
         : project.workspacePath;
       const declared = (await readOptionalManifest(workspacePath, "multiplayer.json")).multiplayer;
-      const source = await prepareSource(workspacePath, (child) => this.#running.set(project.id, child), project);
+      const source = await prepareSource(workspacePath, (child) => this.#running.set(project.id, child), project, purpose);
       const updates: Record<string, unknown> = {};
       // A game set up for multiplayer in OhMyGame declares its local deployment; publishing
       // registers the same rooms with OhMyGame's game service once the game has its ID.
@@ -321,12 +321,19 @@ export async function createPluginArchive(source: string, maxBytes = 25 * 1024 *
   return createZip(source, true, undefined, maxBytes, preserveExecutable);
 }
 
-async function prepareSource(workspacePath: string, track: (child: ChildProcess) => void, project: ProjectState): Promise<string> {
+async function prepareSource(workspacePath: string, track: (child: ChildProcess) => void, project: ProjectState, purpose: BuildPurpose): Promise<string> {
   const packageJson = await readPackageJson(workspacePath);
   if (packageJson) {
     const build = packageJson.scripts?.build;
     if (typeof build !== "string" || !build.trim()) {
-      throw new PublishError("Projects with package.json need a non-empty scripts.build command before publishing");
+      // A game whose package.json only serves it (a dev script, no build) may still have made
+      // its build some other way, such as a script of its own. An export or a playtest link
+      // takes that folder as it is; publishing still wants a build it can run.
+      const made = purpose === "export" ? await findBuildOutput(workspacePath) : undefined;
+      if (made) return made;
+      throw new PublishError(purpose === "export"
+        ? "Projects with package.json need a scripts.build command, or a dist folder with an index.html"
+        : "Projects with package.json need a non-empty scripts.build command before publishing");
     }
     const dependencyDirectory = await previewDependencyDirectory(await realpath(project.workspacePath), workspacePath);
     const { manager: packageManager } = await resolvePackageManager(dependencyDirectory, project.packageManager);

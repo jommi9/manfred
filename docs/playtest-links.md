@@ -31,6 +31,9 @@ The daemon keeps them only once the host has answered with that key.
   go. The script carries its upload's name, so a note says which one its writer played
   (`from.build`).
 - A build needs an `index.html`, at most 2,000 files, and no file over 100 MB.
+- A game whose `package.json` has no `build` script, only one that serves it, shares the `dist`,
+  `build` or `out` folder it made itself (with a script of its own, say), as it is. Export does
+  the same; publishing still wants a `build` script.
 - `DELETE /projects/:id/playtest-link` takes the game and any notes still there off the host.
   The panel collects the notes first.
 
