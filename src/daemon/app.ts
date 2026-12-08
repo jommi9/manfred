@@ -106,6 +106,7 @@ import { LocalPublisher } from "./publish/local.js";
 import { LOCAL_DEBUG_ACCESS_TOKEN } from "../shared/local-debug.js";
 import { PreviewManager, PreviewCancelledError } from "./preview.js";
 import { PlaytestNoteError, PlaytestNotes } from "./playtest-notes.js";
+import { PlaytestHostSettings, PlaytestLinkError, PlaytestLinks } from "./playtest-link.js";
 import { ProjectAssetError, ProjectManager, projectFolderType, ProjectWorkspaceError, resolveStartupDirectory } from "./projects.js";
 import { createTemplateProject, ExampleError, ExampleStore } from "./examples.js";
 import { ModelCatalogRefresh } from "./model-catalog-refresh.js";
@@ -235,6 +236,8 @@ export interface AppOptions {
   pluginFrameAncestors?: string[];
   publishApiUrl?: string;
   publishFetch?: typeof fetch;
+  /** Reaches the playtest host; the tests answer for it. */
+  playtestFetch?: typeof fetch;
   /** Enabled by the development entry point only when product auth is unconfigured. */
   localDebug?: boolean;
   createSession?: SessionFactory;
@@ -686,6 +689,8 @@ export function createApp(options: AppOptions = {}) {
     publish: (project, state) => events.publish(project.id, "preview.tuning", state),
   });
   const playtestNotes = new PlaytestNotes();
+  const playtestHost = new PlaytestHostSettings(dataDirectory, options.playtestFetch);
+  const playtestLinks = new PlaytestLinks(playtestHost, options.playtestFetch);
   const previews = new PreviewManager(events, {
     tuning: gameTuning,
     // A note the person left while playing, with what the daemon knows of that moment. The editor's
@@ -1759,7 +1764,7 @@ export function createApp(options: AppOptions = {}) {
       }, (err) => app.log.warn({ err }, "Could not load the plugin market's sources")),
       connections.load(), preinstalledPlugins.load(), webSearchSettings.load(), openAIEndpoint.load(), loadOpenAIImages(),
       ...native3DProviders.filter(([id]) => !retiredNative3D.includes(id)).map(([, , store]) => store.load()),
-      seedanceSettings.load(), minimaxSettings.load(),
+      seedanceSettings.load(), minimaxSettings.load(), playtestHost.load().catch((err) => app.log.warn({ err }, "Could not load the playtest host's settings")),
       ...(mediaMigrations.doubao ? [] : [doubaoVoiceSettings.load()]),
       ...(mediaMigrations.elevenlabs ? [] : [elevenLabsSettings.load()]),
       providerModelSettings.load(), externalMcp.load(), agentRuntimes.load().catch((err) => app.log.warn({ err }, "Could not load coding agent settings"))]);
@@ -5140,6 +5145,80 @@ export function createApp(options: AppOptions = {}) {
   app.post<{ Params: { projectId: string; noteId: string } }>("/projects/:projectId/notes/:noteId/chat", async (request, reply) => {
     if (!playtestNotes.takeForChat(request.params.projectId, request.params.noteId)) return reply.code(404).send({ error: "Note not waiting" });
     return reply.code(204).send();
+  });
+  // Playtest links: the game as it builds, on a host the person owns, where friends leave notes
+  // that come back into the project's notes. See docs/playtest-links.md.
+  const linkError = (reply: FastifyReply, error: unknown) => {
+    if (error instanceof PlaytestLinkError) return reply.code(error.statusCode).send({ error: error.message });
+    if (error instanceof PlaytestNoteError || error instanceof PublishError) return reply.code(409).send({ error: error.message });
+    // A build that failed says why, as Export web build does.
+    return reply.code(500).send({ error: error instanceof Error ? error.message : String(error) });
+  };
+  app.get("/playtest-host", async () => playtestHost.get());
+  app.put<{ Body: { url: string; key: string } }>(
+    "/playtest-host",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["url", "key"], properties: { url: { type: "string", maxLength: 2_000 }, key: { type: "string", maxLength: 200 } } } } },
+    async (request, reply) => {
+      try {
+        return await playtestHost.update(request.body);
+      } catch (error) {
+        return linkError(reply, error);
+      }
+    },
+  );
+  app.delete("/playtest-host", async () => playtestHost.clear());
+  app.get<{ Params: { projectId: string } }>("/projects/:projectId/playtest-link", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      return { host: playtestHost.get(), link: await playtestLinks.get(project) };
+    } catch (error) {
+      return linkError(reply, error);
+    }
+  });
+  // Builds the game as Export web build does and uploads it; the link stays the same from one upload to the next.
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/playtest-link", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    if (!playtestHost.get().configured) return reply.code(409).send({ error: "Set up a playtest host first." });
+    if (agents.isProjectBusy(project.id)) return reply.code(409).send({ error: "Wait for the agent to finish before sharing" });
+    if (publishing.has(project.id)) return reply.code(409).send({ error: "Project is already being published" });
+    if (building.has(project.id)) return reply.code(409).send({ error: "The game is already being built" });
+    building.add(project.id);
+    let folder: string | undefined;
+    try {
+      try {
+        folder = await mkdtemp(path.join(tmpdir(), "ohmygame-playtest-link-"));
+        await artifacts.buildFolder(project, folder);
+      } finally {
+        // Only making the build excludes other builds; the upload works from its own copy.
+        building.delete(project.id);
+      }
+      return { host: playtestHost.get(), link: await playtestLinks.share(project, folder) };
+    } catch (error) {
+      return linkError(reply, error);
+    } finally {
+      if (folder) await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+  app.delete<{ Params: { projectId: string } }>("/projects/:projectId/playtest-link", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      await playtestLinks.end(project);
+      return { host: playtestHost.get() };
+    } catch (error) {
+      return linkError(reply, error);
+    }
+  });
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/playtest-link/notes", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    try {
+      return await playtestLinks.pull(project, playtestNotes);
+    } catch (error) {
+      return linkError(reply, error);
+    }
   });
   // A gamepad map presses keys in the person's pages of the game; null turns it off.
   app.put<{ Params: { projectId: string }; Body: { map: unknown } }>(

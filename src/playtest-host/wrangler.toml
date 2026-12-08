@@ -1,0 +1,13 @@
+# The playtest host as a Cloudflare Worker. See docs/playtest-links.md.
+#
+#   npx wrangler r2 bucket create ohmygame-playtest
+#   npx wrangler deploy --config src/playtest-host/wrangler.toml
+#   npx wrangler secret put ADMIN_KEY --config src/playtest-host/wrangler.toml
+name = "ohmygame-playtest"
+main = "worker.ts"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "ohmygame-playtest"
