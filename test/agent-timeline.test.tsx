@@ -678,7 +678,7 @@ describe("AgentTimeline", () => {
 
   it.each([
     ["authentication_failed", "Authentication failed"], ["quota_exceeded", "Provider quota exhausted"],
-    ["invalid_request", "Model request rejected"], [undefined, "Model request failed"],
+    ["invalid_request", "Model request rejected"], ["plan_needs_agent", "Your plan works only in its own agent"], [undefined, "Model request failed"],
   ] as const)("does not call %s a connection error", (code, title) => {
     const html = renderToStaticMarkup(<AgentTimeline items={[user(), {
       id: "assistant-error", turnId: "turn-1", type: "agentMessage", text: "", status: "failed",

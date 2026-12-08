@@ -132,7 +132,7 @@ describe("shared desktop game", () => {
     const resolve = vi.fn(async () => target);
     await games.attach("game", "mount", owner, url, layout, resolve);
     const view = electron.views[0]!;
-    expect(view.options.webPreferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false });
+    expect(view.options.webPreferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false });
     view.webContents.frame.url = `${target.url}/scene?level=2#boss`;
     await Promise.all([games.open("game", request, resolve), games.open("game", request, resolve)]);
     const player = electron.windows[1]!;
@@ -373,6 +373,26 @@ describe("shared desktop game", () => {
     }
     games.close();
   });
+
+  it("evicts a hidden preview view in low-memory mode and recreates it when shown again", async () => {
+    const games = new WebGamePlayerWindows(vi.fn(), "file:///editor/web-game-host.html", undefined, {
+      evictHiddenPreview: true,
+      spellcheck: false,
+    });
+    const owner = editor();
+    await games.attach("game", "mount", owner, url, layout, async () => target);
+    expect(electron.views).toHaveLength(1);
+    expect(electron.views[0]!.options.webPreferences.spellcheck).toBe(false);
+    const first = electron.views[0]!;
+
+    games.layout("game", "mount", { ...layout, visible: false });
+    expect(first.webContents.close).toHaveBeenCalledTimes(1);
+
+    games.layout("game", "mount", { ...layout, visible: true });
+    await vi.waitFor(() => expect(electron.views).toHaveLength(2));
+    expect(electron.views[1]!.webContents.loadURL).toHaveBeenCalledWith("file:///editor/web-game-host.html");
+    games.close();
+  });
 });
 
 describe("player URLs", () => {
@@ -402,7 +422,7 @@ describe("community game windows", () => {
     await games.open("game-1", "https://play.example/game-1/", "Storm Ruins");
     expect(electron.windows).toHaveLength(1);
     const window = electron.windows[0]!;
-    expect(window.options.webPreferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false });
+    expect(window.options.webPreferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false });
     expect(window.options.webPreferences.preload).toBeUndefined();
     expect(window.options.title).toBe("Storm Ruins");
     expect(window.webContents.loadURL).toHaveBeenCalledWith("https://play.example/game-1/");

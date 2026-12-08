@@ -20,6 +20,13 @@ import { gameSignInIssuer } from "./game-sign-in.js";
 import { loadEnvironmentFiles } from "../daemon/environment.js";
 import { readUsageData, updateUsageData } from "./usage-data.cjs";
 import { GpuCrashCounter, isGpuCrash, readGpuFallback, setGpuFallback } from "./gpu-fallback.js";
+import {
+  LOW_MEMORY_PREFERENCE_FILE,
+  applyDefaultMemoryCommandLineSwitches,
+  applyLowMemoryCommandLineSwitches,
+  resolveLowMemoryLaunch,
+} from "./low-memory-mode.js";
+import { LOW_MEMORY_PROFILE } from "../shared/low-memory.js";
 import { ignoreBrokenStdio } from "./stdio.js";
 import { RotatingLogFile } from "./log-file.js";
 import { createLogRedactor } from "../shared/log-redaction.js";
@@ -64,6 +71,14 @@ const daemonLog = new RotatingLogFile({ directory: logDirectory, name: "daemon",
 recordConsole(mainLog);
 recordUncaughtErrors(mainLog);
 mainLog.line(`OhMyGame ${app.getVersion()} starting on ${process.platform} ${process.arch}`);
+const lowMemoryFile = path.join(app.getPath("userData"), LOW_MEMORY_PREFERENCE_FILE);
+const lowMemory = resolveLowMemoryLaunch(lowMemoryFile);
+if (lowMemory.active) {
+  applyLowMemoryCommandLineSwitches(app.commandLine);
+  mainLog.line(`Low-memory mode enabled${lowMemory.forcedByFlag ? " (launch flag)" : " (saved preference)"}`);
+} else {
+  applyDefaultMemoryCommandLineSwitches(app.commandLine);
+}
 // Windows shows notifications only for the app ID of the installer's Start menu shortcut, the `appId` in electron-builder.yml.
 if (process.platform === "win32") app.setAppUserModelId("ai.ohmygame.desktop");
 let mainWindow: BrowserWindow | undefined;
@@ -131,9 +146,17 @@ const gameRecorder = new GameRecorder({
     if (gameRecordings.has(id) || gameRecordingStarts.has(id)) publishGameRecording({ projectId: id, status: "saving" });
   },
 });
-const agentPlaytests = new ElectronPlaytestDriver((state) => {
-  mainWindow?.webContents.send("ohmygame:agent-playtest-state", state);
-}, undefined, gameRecorder);
+const agentPlaytests = new ElectronPlaytestDriver(
+  (state) => {
+    mainWindow?.webContents.send("ohmygame:agent-playtest-state", state);
+  },
+  lowMemory.active ? LOW_MEMORY_PROFILE.playtestIdleTimeoutMs : undefined,
+  gameRecorder,
+  lowMemory.active ? {
+    maxSessions: LOW_MEMORY_PROFILE.playtestMaxSessions,
+    spellcheck: !LOW_MEMORY_PROFILE.disableSpellcheck,
+  } : undefined,
+);
 const communityGames = new CommunityGameWindows(
   (gameId, open) => mainWindow?.webContents.send("ohmygame:community-game-window-changed", gameId, open),
   () => gameSignIn,
@@ -145,11 +168,18 @@ const webGamePlayers = new WebGamePlayerWindows((state) => {
   else void startGameRecording(projectId).catch((cause: unknown) => {
     publishGameRecording({ projectId, status: "idle", error: cause instanceof Error ? cause.message : String(cause) });
   });
-});
+}, lowMemory.active ? {
+  evictHiddenPreview: LOW_MEMORY_PROFILE.evictHiddenGamePreview,
+  spellcheck: !LOW_MEMORY_PROFILE.disableSpellcheck,
+} : undefined);
 const browserViews = new BrowserViews({
   onState: (state) => mainWindow?.webContents.send("ohmygame:browser-state", state),
   onCommand: (projectId, command) => mainWindow?.webContents.send("ohmygame:browser-command", projectId, command),
   openExternal: (url) => void shell.openExternal(url).catch(() => {}),
+  ...(lowMemory.active ? {
+    evictInactiveTabs: LOW_MEMORY_PROFILE.evictInactiveBrowserTabs,
+    spellcheck: !LOW_MEMORY_PROFILE.disableSpellcheck,
+  } : {}),
 });
 const agentBrowser = new ElectronBrowserDriver(browserViews, (projectId) => {
   mainWindow?.show();
@@ -899,6 +929,16 @@ handle("ohmygame:gpu-fallback", (event, disabled: unknown) => {
   return { disabled: readGpuFallback(gpuFallbackFile) };
 });
 
+// Settings → General: low-memory launch mode caps V8/Chromium/daemon RAM and stops idle services immediately.
+handle("ohmygame:low-memory-mode", (event, enabled: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+    throw new Error("Invalid low-memory mode source");
+  }
+  if (enabled === undefined) return lowMemory.state();
+  if (typeof enabled !== "boolean") throw new Error("Invalid low-memory mode setting");
+  return lowMemory.setEnabled(enabled);
+});
+
 // Keep each platform's default when the opt-in is off. Explicit Quit always shuts down.
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin" && !backgroundRunning?.enabled) app.quit();
@@ -980,6 +1020,7 @@ try {
   daemon = new DaemonSupervisor({
     // `--safe-mode` starts with no plugins running, for a plugin that breaks the app.
     safeMode: process.argv.includes("--safe-mode"),
+    lowMemory: lowMemory.active,
     daemonEntry: path.join(moduleDirectory, "../daemon/server.js"),
     dataDirectory,
     token: randomBytes(32).toString("base64url"),
@@ -1062,7 +1103,9 @@ async function openMainWindow(): Promise<void> {
     preloadPath: path.join(moduleDirectory, "preload.cjs"),
     rendererUrl: useBuiltRenderer ? undefined : developmentRendererUrl,
     rendererFile: useBuiltRenderer ? path.join(moduleDirectory, "../renderer/index.html") : undefined,
-    sidebarVibrancy: true,
+    sidebarVibrancy: !(lowMemory.active && LOW_MEMORY_PROFILE.disableSidebarVibrancy),
+    spellcheck: !(lowMemory.active && LOW_MEMORY_PROFILE.disableSpellcheck),
+    lowMemory: lowMemory.active,
     integratedWindowControls: true,
     gameSignInIssuer: gameSignIn,
     beforeLoad: (window) => {
@@ -1100,8 +1143,12 @@ async function openMainWindow(): Promise<void> {
         if (process.platform !== "darwin") window.flashFrame(false);
         agentNotifications.focusChanged();
       });
-      window.on("hide", () => { webGamePlayers.synchronize(); browserViews.synchronize(); });
-      window.on("minimize", () => { webGamePlayers.synchronize(); browserViews.synchronize(); });
+      const trimMemoryCaches = () => {
+        void session.defaultSession.clearCache().catch(() => {});
+        void browserViews.trimCache();
+      };
+      window.on("hide", () => { webGamePlayers.synchronize(); browserViews.synchronize(); trimMemoryCaches(); });
+      window.on("minimize", () => { webGamePlayers.synchronize(); browserViews.synchronize(); trimMemoryCaches(); });
       window.on("restore", () => { webGamePlayers.synchronize(); browserViews.synchronize(); });
       window.on("resize", () => { webGamePlayers.synchronize(); browserViews.synchronize(); });
       const close = new RendererCloseRequest(

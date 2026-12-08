@@ -88,6 +88,8 @@ function classifyAgentError(message: string, diagnostics: AgentErrorDiagnostics)
   const codes = [diagnostics.errorCode, ...causes.map((cause) => cause.code)].filter(Boolean).join(" ").toUpperCase();
   if (/AGENT_RUNTIME_INCOMPATIBLE/.test(codes) || message.startsWith("Local CLI compatibility: ")) return "runtime_incompatible";
   if (/AGENT_RUNTIME_PROBE_FAILED/.test(codes) || message.startsWith("Local CLI check failed: ")) return "runtime_probe_failed";
+  // Anthropic's answer to a Claude plan signed in to another app.
+  if (/now draw from your extra usage, not your plan limits|^This provider counts its plan only in /i.test(message)) return "plan_needs_agent";
   if (/^No API key\b/i.test(message) || /select an available model|selected model .* is not available|provider .* is disabled/i.test(message)) return "model_not_configured";
   const quota = /insufficient[_ ](?:quota|balance)|quota[_ ]exceeded|out of budget|billing[_ ](?:hard[_ ]|soft[_ ])?limit|usage limit|hit your (?:[a-z0-9-]+ )?limit|subscription_sharing_usage_limit_exceeded|GoUsageLimitError|FreeUsageLimitError/i;
   if (status === 402 || quota.test(diagnostics.errorCode ?? "") || ((!Number.isFinite(status) || status < 400 || status === 429) && quota.test(message))) return "quota_exceeded";

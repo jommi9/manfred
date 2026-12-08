@@ -9,6 +9,8 @@ import { signalProcessTree } from "../daemon/process-lifecycle.js";
 import type { DaemonRuntime } from "../shared/desktop-runtime.js";
 import type { ExternalMcpLauncher } from "../shared/external-mcp.js";
 import type { LogWriter } from "./log-file.js";
+import { lowMemoryDaemonNodeArgs } from "./low-memory-mode.js";
+import { LOW_MEMORY_ENV_VAR } from "../shared/low-memory.js";
 export type { DaemonRuntime } from "../shared/desktop-runtime.js";
 
 const MAX_STARTUP_OUTPUT_CHARS = 8_000;
@@ -39,6 +41,8 @@ export interface StartDaemonOptions {
   executable?: string;
   environment?: NodeJS.ProcessEnv;
   development?: boolean;
+  /** Runs the daemon with aggressive V8 heap caps and low-memory eviction timers. */
+  lowMemory?: boolean;
   healthTimeoutMs?: number;
   /** How long `stop` waits for a graceful exit before killing the process tree. */
   gracefulShutdownTimeoutMs?: number;
@@ -57,9 +61,10 @@ export async function startDaemon(options: StartDaemonOptions): Promise<ManagedD
   const pluginUiPort = await availablePort();
   const runtime = { url: `http://127.0.0.1:${port}`, token: options.token, pluginUiUrl: `http://127.0.0.1:${pluginUiPort}` };
   const environment = { ...(options.environment ?? process.env) };
-  // Also discard inherited tokens, including case variants on Windows.
+  // Also discard inherited tokens and low-memory overrides, including case variants on Windows.
   for (const name of Object.keys(environment)) {
-    if (name.toUpperCase() === "OHMYGAME_DAEMON_TOKEN") delete environment[name];
+    const upper = name.toUpperCase();
+    if (upper === "OHMYGAME_DAEMON_TOKEN" || upper === LOW_MEMORY_ENV_VAR) delete environment[name];
   }
   if (options.runtimeBin) {
     const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === "path") ?? "PATH";
@@ -68,10 +73,12 @@ export async function startDaemon(options: StartDaemonOptions): Promise<ManagedD
     const shellDirectories = shellPath?.split(path.delimiter).filter(directory => path.isAbsolute(directory)) ?? [];
     environment[pathKey] = [path.resolve(options.runtimeBin), environment[pathKey], ...shellDirectories].filter(Boolean).join(path.delimiter);
   }
-  const child = spawn(options.executable ?? process.execPath, [path.resolve(options.daemonEntry), ...(options.development ? ["--dev"] : [])], {
+  const nodeArgs = options.lowMemory ? lowMemoryDaemonNodeArgs() : [];
+  const child = spawn(options.executable ?? process.execPath, [...nodeArgs, path.resolve(options.daemonEntry), ...(options.development ? ["--dev"] : [])], {
     env: {
       ...environment,
       ELECTRON_RUN_AS_NODE: "1",
+      ...(options.lowMemory ? { [LOW_MEMORY_ENV_VAR]: "1" } : {}),
       DAEMON_HOST: "127.0.0.1",
       DAEMON_PORT: String(port),
       OHMYGAME_PLUGIN_UI_PORT: String(pluginUiPort),

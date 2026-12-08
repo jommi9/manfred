@@ -1476,6 +1476,30 @@ describe("daemon", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps a Claude plan signed in here out of the models, since Anthropic counts it only in Claude Code", async () => {
+    const claude = { provider: "anthropic", id: "claude-model", name: "Claude Model", reasoning: true };
+    const other = { provider: "provider-one", id: "model-one", name: "Model One", reasoning: true };
+    const runtime = Object.assign(fakeModelRuntime([claude, other]), {
+      listCredentials: async () => [{ providerId: "anthropic", type: "oauth" }],
+    });
+    const app = createApp({
+      dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-plan-models-")),
+      createModelRuntime: async () => runtime,
+    });
+    apps.push(app);
+
+    const models = await app.inject({ method: "GET", url: "/models" });
+    const defaults = await app.inject({
+      method: "PUT",
+      url: "/models/default",
+      payload: { model: { provider: claude.provider, id: claude.id }, reasoningLevel: "high" },
+    });
+
+    expect(models.json().models.map((model: { id: string }) => model.id)).toEqual([other.id]);
+    expect(defaults.statusCode).toBe(400);
+    expect(defaults.json().error).toContain("only in Claude Code");
+  });
+
   it("lists Pi models and stores a conversation model without starting a session", async () => {
     const first = { provider: "provider-one", id: "model-one", name: "Model One", reasoning: true };
     const second = { provider: "provider-one", id: "model-two", name: "Model Two", reasoning: true };
@@ -2211,7 +2235,7 @@ function fakeModelRuntime(models: Array<{ provider: string; id: string; name: st
     getAvailable: async (provider?: string) => models.filter((model) => !provider || model.provider === provider),
     getProvider: (provider: string) => ({ name: provider }),
     getModel: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
-    hasConfiguredAuth: () => true,
+    hasConfiguredAuth: () => true, listCredentials: async () => [],
   } as unknown as ModelRuntime;
 }
 

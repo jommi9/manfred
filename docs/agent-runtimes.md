@@ -11,8 +11,14 @@ of truth for individual protocol fields.
   protocol. An Agent Runtime owns an agent loop, native context, permissions,
   and, for external CLIs, a process.
 - Pi remains the default Direct Runtime for existing conversations, API
-  providers, and local models. Claude Code, Codex, and OpenCode are optional
-  Native Runtimes using their own sign-in and model semantics.
+  providers, and local models. Claude Code, Codex, OpenCode, and Antigravity
+  are optional Native Runtimes using their own sign-in and model semantics.
+- A subscription is used where its vendor counts it against the plan.
+  Anthropic bills a Claude plan signed in to other apps as extra usage, and
+  Google's Antigravity terms forbid using its sign-in outside the Antigravity
+  CLI, so `planAgent` (`src/shared/agent-runtimes.ts`) sends those plans to
+  Claude Code and Antigravity: Providers offers the agent instead of a browser
+  sign-in, and an Anthropic plan sign-in saved earlier serves no models.
 - `AgentManager` remains the sole conversation/turn orchestrator. A
   `NativeCodingSession` implements the existing `CodingSession` boundary;
   protocol drivers implement transport and translate events.
@@ -34,7 +40,8 @@ AgentManager: turns, queues, checkpoints, errors, cancellation
   └── NativeCodingSession: shared transcript, native context lifecycle
        ├── Claude Code driver: stream-json/control requests
        ├── Codex driver: App Server JSON-RPC
-       └── OpenCode driver: local HTTP + SSE
+       ├── OpenCode driver: local HTTP + SSE
+       └── ACP driver: Antigravity (`agy acp`) and plugins' agents
             │
             ├── CLI process ownership and private runtime files
             └── ToolBridge → existing tools, canvas/media/preview, plugin MCP
@@ -329,6 +336,7 @@ user-visible timeout policy and deliberately unsupported input types.
 | Claude Code | Long-lived stream-json stdin/stdout; control requests and MCP tool callbacks           | 2.1.302               |
 | Codex       | App Server JSON-RPC; native `dynamicTools`, approval responses, thread/turn lifecycle  | 0.163.0               |
 | OpenCode    | Private authenticated `serve --stdio`; v2 HTTP API, SSE events, daemon MCP endpoint | 2.1.0 |
+| Antigravity | `agy acp` over stdio with the generic ACP driver; conversations only, never sealed     | Not yet (ACP session checked with 1.5.26) |
 
 These versions record real acceptance, not minimum versions or certification of
 all later releases. Discovery checks required protocol capabilities; real drivers

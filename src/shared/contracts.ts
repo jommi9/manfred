@@ -125,6 +125,11 @@ export interface ModelProviderSummary {
   source?: string;
   credentialType?: ModelAuthMethod;
   methods: Array<{ type: ModelAuthMethod; label: string }>;
+  /**
+   * The coding agent this provider's subscription works through. Its own
+   * sign-in is not offered, and one stored earlier serves no models.
+   */
+  planAgent?: AgentRuntimeId;
 }
 
 export type ProviderStatus = "connected" | "not_configured" | "connecting" | "error";
@@ -886,7 +891,7 @@ export type TurnStatus = Extract<ItemStatus, "inProgress" | "completed" | "cance
 export type ThreadItemErrorCode = "model_not_configured" | "authentication_failed" | "access_denied" |
   "quota_exceeded" | "rate_limited" | "invalid_request" | "model_unavailable" | "provider_unavailable" |
   "dns_error" | "connection_refused" | "connection_reset" | "timeout" | "tls_error" |
-  "stream_error" | "network_error" | "runtime_incompatible" | "runtime_probe_failed";
+  "stream_error" | "network_error" | "runtime_incompatible" | "runtime_probe_failed" | "plan_needs_agent";
 
 export interface AgentErrorCause {
   name?: string;

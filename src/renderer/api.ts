@@ -15,6 +15,7 @@ import { assertWorkspaceVersion, observeWorkspaceVersion, workspaceVersion, type
 import { forgetLastProject } from "./general-preferences.js";
 import { syncPluginTheme } from "./appearance.js";
 import type { DesktopRuntimeService } from "../shared/desktop-runtime.js";
+import type { LowMemoryModeState } from "../shared/low-memory.js";
 import type { UsageStats } from "../shared/usage-stats.js";
 import type { AgentNotificationPermission, AgentNotificationPreferences, AgentNotificationTarget, AgentResultRead } from "../shared/agent-notifications.js";
 import {
@@ -143,6 +144,8 @@ declare global {
   interface Window {
     ohMyGameDesktop?: {
       platform: string;
+      /** True when this desktop launch started in low-memory mode. */
+      lowMemory?: boolean;
       runtime: DesktopRuntime;
       runtimeService?: DesktopRuntimeService;
       openExternal: (url: string) => Promise<void>;
@@ -168,6 +171,11 @@ declare global {
         get: () => Promise<{ disabled: boolean }>;
         /** Sets whether hardware acceleration stays off; it returns on the next launch. */
         set: (disabled: boolean) => Promise<{ disabled: boolean }>;
+      };
+      /** Low-memory launch mode (Settings → General → System). */
+      lowMemoryMode?: {
+        get: () => Promise<LowMemoryModeState>;
+        set: (enabled: boolean) => Promise<LowMemoryModeState>;
       };
       restartApp?: () => Promise<void>;
       /** Holds off system sleep while an agent works (Settings → General). */
@@ -424,6 +432,13 @@ export async function removeScheduledMessage(projectId: string, conversationId: 
 
 export async function updateAgentRuntime(id: AgentRuntimeId, change: UpdateAgentRuntimeRequest): Promise<AgentRuntimeStatus> {
   return request(`/agent-runtimes/${id}`, { method: "PATCH", body: JSON.stringify(change) });
+}
+
+/** Uses a provider's plan through the coding agent it counts in: turns the agent on and may make it the default. */
+export async function adoptPlanAgent(providerId: string): Promise<AgentRuntimeStatus> {
+  const status = await request<AgentRuntimeStatus>(`/settings/models/providers/${encodeURIComponent(providerId)}/plan-agent`, { method: "POST" });
+  notifyAgentModelsChanged();
+  return status;
 }
 
 export async function recheckAgentRuntime(id: AgentRuntimeId): Promise<AgentRuntimeStatus> {

@@ -31,9 +31,16 @@ export interface AgentRuntimeSettings {
   defaultProfileId?: string;
 }
 
+/**
+ * Agents whose limit-reset continuation is off until the person turns it on.
+ * Antigravity's terms allow its CLI behind another app with a person driving
+ * it; a message sent with nobody there is the one use they leave unclear.
+ */
+const ASKED_TO_CONTINUE = new Set<AgentRuntimeId>(["antigravity-cli"]);
+
 /** Every runtime is off until enabled, and asks nothing once it is, as OhMyGame's own agent does. */
 function defaults(id: AgentRuntimeId): AgentRuntimeSettings {
-  return { enabled: false, autoContinue: true, identifyAsOhMyGame: true, permissionMode: fullAccessPermissionMode(id) };
+  return { enabled: false, autoContinue: !ASKED_TO_CONTINUE.has(id), identifyAsOhMyGame: true, permissionMode: fullAccessPermissionMode(id) };
 }
 
 /**
@@ -44,6 +51,7 @@ const STANDARD_PERMISSION_MODES = {
   "claude-code-cli": "acceptEdits",
   "codex-cli": ":workspace",
   "opencode-cli": "default",
+  "antigravity-cli": "default",
 } as const satisfies Record<BuiltInAgentRuntimeId, AgentPermissionMode>;
 
 /**
@@ -133,7 +141,7 @@ export class AgentRuntimeSettingsStore {
           typeof stored.enabled === "boolean"
             ? stored.enabled
             : defaults(id).enabled,
-        autoContinue: stored.autoContinue !== false,
+        autoContinue: typeof stored.autoContinue === "boolean" ? stored.autoContinue : defaults(id).autoContinue,
         identifyAsOhMyGame: stored.identifyAsOhMyGame !== false,
         ...(isAccountRuntimeId(id) && typeof stored.defaultProfileId === "string" && this.profiles(id).some((profile) => profile.id === stored.defaultProfileId) ? { defaultProfileId: stored.defaultProfileId } : {}),
         permissionMode: storedPermissionMode(

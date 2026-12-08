@@ -105,7 +105,7 @@ describe("background project naming", () => {
       getAvailable: async () => [model],
       getModel: () => model,
       getProvider: () => ({ name: "Fixture" }),
-      hasConfiguredAuth: () => true,
+      hasConfiguredAuth: () => true, listCredentials: async () => [],
       completeSimple,
     } as unknown as ModelRuntime;
     const app = createApp({

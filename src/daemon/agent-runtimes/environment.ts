@@ -71,6 +71,8 @@ const RUNTIME_KEEP: Record<BuiltInAgentRuntimeId, readonly string[]> = {
   "claude-code-cli": ["CLAUDE_CODE_OAUTH_TOKEN"],
   "codex-cli": [],
   "opencode-cli": ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG"],
+  // Not GEMINI_API_KEY: with it, Antigravity bills the API instead of the plan.
+  "antigravity-cli": [],
 };
 
 export function agentEnvironment(

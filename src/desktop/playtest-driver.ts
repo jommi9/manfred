@@ -29,6 +29,7 @@ import { AGENT_RECORDING_MAX_SECONDS, type GameRecordingSaved } from "../shared/
 import { analyzeBitmap } from "../shared/capture-analysis.js";
 import type { GameRecorder } from "./game-recorder.js";
 import { isLocalSignInPage } from "./game-sign-in.js";
+import { DEFAULT_MEMORY_PROFILE } from "../shared/low-memory.js";
 
 interface PlaytestSession {
   id: string;
@@ -61,7 +62,7 @@ const MAX_FAILED_REQUESTS = 100;
 const LEFT_PAGE_ERRORS = new Set(["net::ERR_FAILED", "net::ERR_ABORTED"]);
 const MAX_SESSIONS = 4;
 /** Sessions the agent leaves open are closed after this long without a request. */
-const IDLE_TIMEOUT_MS = 10 * 60_000;
+const IDLE_TIMEOUT_MS = DEFAULT_MEMORY_PROFILE.playtestIdleTimeoutMs;
 const MAX_ELEMENTS = 100;
 const MAX_TEXT = 4_000;
 /** Screenshots are resent with every later model request, so keep them small. */
@@ -76,8 +77,9 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
 
   constructor(
     private readonly onWatchStateChange?: (state: PlaytestWatchState) => void,
-    private readonly idleTimeoutMs = IDLE_TIMEOUT_MS,
+    private readonly idleTimeoutMs: number = IDLE_TIMEOUT_MS,
     private readonly recorder?: Pick<GameRecorder, "start" | "stop">,
+    private readonly options: { maxSessions?: number; spellcheck?: boolean } = {},
   ) {}
 
   watchState(): PlaytestWatchState {
@@ -128,8 +130,9 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
     if (target.runtime !== "web") throw new Error(`Electron game use does not support the ${target.runtime} runtime`);
     const url = validatedPlaytestUrl(target.url);
     validateViewport(viewport);
-    if (this.#sessions.size >= MAX_SESSIONS) {
-      throw new Error(`Close an existing game session before opening more than ${MAX_SESSIONS}`);
+    const maxSessions = this.options.maxSessions ?? MAX_SESSIONS;
+    if (this.#sessions.size >= maxSessions) {
+      throw new Error(`Close an existing game session before opening more than ${maxSessions}`);
     }
     url.searchParams.set("ohmygamePlaytest", "1");
     const id = randomUUID();
@@ -151,6 +154,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
         contextIsolation: true,
         nodeIntegration: false,
         backgroundThrottling: false,
+        spellcheck: this.options.spellcheck ?? false,
         partition: `ohmygame-playtest-${id}`,
       },
     });

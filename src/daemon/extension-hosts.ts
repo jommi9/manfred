@@ -69,6 +69,8 @@ export interface ExtensionHostOptions {
   crashWindowMs?: number;
   /** A host's JavaScript heap limit; running out crashes the host, which counts as a crash. */
   maxHeapMb?: number;
+  /** Passes `--optimize-for-size` to the host's V8 runtime to keep RSS smaller. */
+  optimizeForSize?: boolean;
   /** The host process entry; tests may point at their own. */
   hostEntry?: string;
   /** Hears what each plugin printed, what of its failed, and when its host stopped, for its log. */
@@ -199,6 +201,7 @@ const DEFAULTS = {
   crashLimit: 3,
   crashWindowMs: 5 * 60_000,
   maxHeapMb: 1024,
+  optimizeForSize: false as boolean,
 } satisfies Omit<Required<ExtensionHostOptions>, "hostEntry" | "onLog">;
 
 /** The built host is a sibling `.js`; from source (tsx, Bun, tests) it is the `.ts`. */
@@ -210,12 +213,13 @@ function defaultHostEntry(): string {
 }
 
 /** Loader flags such as `--import tsx` carry over; watch, inspector and heap flags don't. */
-function hostExecArgv(maxHeapMb: number): string[] {
+function hostExecArgv(maxHeapMb: number, optimizeForSize: boolean): string[] {
   return [
     ...process.execArgv.filter(
-      (arg) => !/^--(watch|inspect|debug|max-old-space-size)/.test(arg),
+      (arg) => !/^--(watch|inspect|debug|max-old-space-size|optimize-for-size)/.test(arg),
     ),
     `--max-old-space-size=${maxHeapMb}`,
+    ...(optimizeForSize ? ["--optimize-for-size"] : []),
   ];
 }
 
@@ -294,7 +298,7 @@ class ExtensionHost {
     // so loader flags still resolve from the app rather than the project.
     this.#child = fork(entry, project ? ["--project", project] : [], {
       execPath: process.execPath,
-      execArgv: hostExecArgv(options.maxHeapMb),
+      execArgv: hostExecArgv(options.maxHeapMb, options.optimizeForSize),
       env: { ...projectProcessEnvironment(), ELECTRON_RUN_AS_NODE: "1" },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       detached: process.platform !== "win32",

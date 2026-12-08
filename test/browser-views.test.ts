@@ -582,3 +582,63 @@ it("stops a batch after switching away and back during a wait", async () => {
   expect(electron.views[0]!.webContents.debugger.sendCommand).not.toHaveBeenCalled();
   driver.close();
 });
+
+it("evicts inactive tab views immediately when evictInactiveTabs is enabled and reloads them on return", () => {
+  const states: BrowserState[] = [];
+  const views = new BrowserViews({
+    onState: (state) => states.push(state),
+    onCommand: () => {},
+    openExternal: () => {},
+    evictInactiveTabs: true,
+    spellcheck: false,
+  });
+  const editor = new electron.Window() as unknown as Electron.BrowserWindow;
+  views.attach("p1", "panel", editor, layout, saved, labels);
+  expect(electron.views).toHaveLength(1);
+  expect(electron.views[0]!.options.webPreferences.spellcheck).toBe(false);
+  const firstView = electron.views[0]!;
+  views.select("p1", "b");
+  expect(firstView.webContents.close).toHaveBeenCalledTimes(1);
+  expect(electron.views).toHaveLength(2);
+  expect(views.state("p1").tabs.find((tab) => tab.id === "a")?.url).toBe("https://example.com/");
+  views.select("p1", "a");
+  expect(electron.views[1]!.webContents.close).toHaveBeenCalledTimes(1);
+  expect(electron.views).toHaveLength(3);
+  expect(electron.views[2]!.webContents.loadURL).toHaveBeenCalledWith("https://example.com/");
+  views.dispose();
+});
+
+it("caps live browser tab views to 3 LRU tabs by default and reloads evicted tabs on return", () => {
+  const { views, editor } = create();
+  const fourTabs = {
+    tabs: [
+      { id: "a", url: "https://a.example/", title: "A" },
+      { id: "b", url: "https://b.example/", title: "B" },
+      { id: "c", url: "https://c.example/", title: "C" },
+      { id: "d", url: "https://d.example/", title: "D" },
+    ],
+    active: "a",
+    visits: [],
+  };
+  views.attach("p1", "panel", editor, layout, fourTabs, labels);
+  views.select("p1", "b");
+  views.select("p1", "c");
+  expect(electron.views).toHaveLength(3);
+  expect(electron.views.every((view) => !view.webContents.destroyed)).toBe(true);
+
+  // Touching "a" makes "b" the least-recently-used live tab before opening "d".
+  views.select("p1", "a");
+  views.select("p1", "d");
+  expect(electron.views).toHaveLength(4);
+  expect(electron.views[0]!.webContents.destroyed).toBe(false);
+  expect(electron.views[1]!.webContents.destroyed).toBe(true);
+  expect(electron.views[2]!.webContents.destroyed).toBe(false);
+  expect(electron.views[3]!.webContents.destroyed).toBe(false);
+
+  // Switching back to "b" reloads it and evicts the next oldest ("c").
+  views.select("p1", "b");
+  expect(electron.views).toHaveLength(5);
+  expect(electron.views[2]!.webContents.destroyed).toBe(true);
+  expect(electron.views[4]!.webContents.loadURL).toHaveBeenCalledWith("https://b.example/");
+  views.dispose();
+});

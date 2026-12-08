@@ -11,6 +11,7 @@ export const AGENT_RUNTIME_IDS = [
   "claude-code-cli",
   "codex-cli",
   "opencode-cli",
+  "antigravity-cli",
 ] as const;
 export type BuiltInAgentRuntimeId = (typeof AGENT_RUNTIME_IDS)[number];
 /**
@@ -32,6 +33,24 @@ export function isPluginAgentRuntimeId(value: unknown): value is PluginAgentRunt
 
 export function isBuiltInAgentRuntimeId(value: unknown): value is BuiltInAgentRuntimeId {
   return typeof value === "string" && (AGENT_RUNTIME_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * Model providers whose subscription counts against the plan only in the
+ * vendor's own coding agent. Anthropic bills a Claude plan signed in to any
+ * other app as extra usage, so a Claude plan is used through Claude Code
+ * instead of Pi's sign-in, and an API key stays the metered choice.
+ */
+const PLAN_AGENTS: Readonly<Record<string, BuiltInAgentRuntimeId>> = {
+  anthropic: "claude-code-cli",
+  // Google AI plans: Antigravity's terms allow its unmodified CLI behind
+  // another app's interface (over ACP), never its sign-in used elsewhere.
+  google: "antigravity-cli",
+};
+
+/** The coding agent a provider's subscription works through, when only one does. */
+export function planAgent(providerId: string): BuiltInAgentRuntimeId | undefined {
+  return Object.hasOwn(PLAN_AGENTS, providerId) ? PLAN_AGENTS[providerId] : undefined;
 }
 
 export const ACCOUNT_RUNTIME_IDS = ["claude-code-cli", "codex-cli"] as const;
@@ -97,12 +116,14 @@ export interface AgentRuntimeDiagnostic {
  * read-only mode whatever is chosen, so read-only modes are not listed.
  * Claude Code's `default` is the mode its newer releases call `manual`;
  * OpenCode has no modes, so `default` follows the person's OpenCode rules
- * and `allow` allows everything.
+ * and `allow` allows everything. Antigravity, an ACP agent, asks as its
+ * own rules say or is allowed everything, as a plugin's agent is.
  */
 export const AGENT_PERMISSION_MODES = {
   "claude-code-cli": ["default", "acceptEdits", "auto", "bypassPermissions"],
   "codex-cli": [":workspace", ":danger-full-access"],
   "opencode-cli": ["default", "allow"],
+  "antigravity-cli": ["default", "allow"],
 } as const satisfies Record<BuiltInAgentRuntimeId, readonly string[]>;
 /** An agent a plugin adds asks as its own rules say (`default`), or is allowed everything. */
 export const PLUGIN_AGENT_PERMISSION_MODES = ["default", "allow"] as const;
@@ -118,6 +139,7 @@ export const FULL_ACCESS_PERMISSION_MODES = {
   "claude-code-cli": "bypassPermissions",
   "codex-cli": ":danger-full-access",
   "opencode-cli": "allow",
+  "antigravity-cli": "allow",
 } as const satisfies Record<BuiltInAgentRuntimeId, AgentPermissionMode>;
 
 export function fullAccessPermissionMode(runtime: AgentRuntimeId): AgentPermissionMode {

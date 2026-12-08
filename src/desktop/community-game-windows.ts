@@ -85,6 +85,7 @@ export class CommunityGameWindows {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        spellcheck: false,
       },
     });
     this.#windows.set(gameId, window);

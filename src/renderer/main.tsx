@@ -16,14 +16,19 @@ import { DesktopCloseGuard } from "./desktop-close-guard.js";
 import "./styles.css";
 import "./runtime-recovery.css";
 import { t } from "./i18n.js";
+import { LOW_MEMORY_PROFILE } from "../shared/low-memory.js";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Renderer root was not found");
 // Settings → General → Open to: a launch on Home goes to the last project instead.
 const reopen = !window.location.hash || window.location.hash === "#/" ? launchProject() : undefined;
 if (reopen) window.history.replaceState(window.history.state, "", projectHash(reopen));
+const lowMemoryActive = window.ohMyGameDesktop?.lowMemory === true;
+if (lowMemoryActive) {
+  document.documentElement.classList.add("desktop-low-memory");
+}
 await initializeUsageData(true);
-if (window.ohMyGameDesktop) initSentry();
+if (window.ohMyGameDesktop && !(lowMemoryActive && LOW_MEMORY_PROFILE.disableTelemetry)) initSentry();
 applyAppearance(readAppearance(), { desktop: true });
 applyPalette(readPalette());
 applyPluginTheme(readPluginTheme());
@@ -54,4 +59,6 @@ createRoot(root).render(
   </DesktopCloseGuard>,
 );
 // Analytics waits until the first frame is up.
-requestIdleCallback(initializeAnalytics, { timeout: 2_000 });
+if (!(lowMemoryActive && LOW_MEMORY_PROFILE.disableTelemetry)) {
+  requestIdleCallback(initializeAnalytics, { timeout: 2_000 });
+}

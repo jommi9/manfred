@@ -1,7 +1,7 @@
 import type { ThreadItemError, ThreadItemErrorCode } from "../shared/contracts.js";
 import { t } from "./i18n.js";
 
-const KNOWN_CODES = new Set<ThreadItemErrorCode>(["model_not_configured", "authentication_failed", "access_denied", "quota_exceeded", "rate_limited", "invalid_request", "model_unavailable", "provider_unavailable", "dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "stream_error", "network_error", "runtime_incompatible", "runtime_probe_failed"]);
+const KNOWN_CODES = new Set<ThreadItemErrorCode>(["model_not_configured", "authentication_failed", "access_denied", "quota_exceeded", "rate_limited", "invalid_request", "model_unavailable", "provider_unavailable", "dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "stream_error", "network_error", "runtime_incompatible", "runtime_probe_failed", "plan_needs_agent"]);
 
 export function agentErrorPresentation(error: ThreadItemError): { title: string; message: string } {
   const code = error.code && KNOWN_CODES.has(error.code) ? error.code : "unknown";

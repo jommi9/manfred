@@ -40,6 +40,7 @@ import {
 } from "./preview-launch.js";
 import { startStaticPreview } from "./preview-static.js";
 import { DEFAULT_PREVIEW_IDLE_MINUTES } from "../shared/preview-settings.js";
+import { appendNodeMemoryOptions } from "../shared/low-memory.js";
 import { isDesignCanvasFile } from "./canvas-files.js";
 
 /** Unused previews kept running at once: the project left last, so going back to it is instant. */
@@ -50,6 +51,12 @@ interface PreviewOptions {
   installTimeoutMs?: number;
   idleTimeoutMs?: number;
   leaseTimeoutMs?: number;
+  /** How many unleased previews stay warm when switching projects; defaults to 1. */
+  maxUnusedPreviews?: number;
+  /** When true, projects do not auto-start previews on open; previews start only on demand. */
+  disableAutoStart?: boolean;
+  /** Caps Node preview dev servers via `NODE_OPTIONS` (`--max-old-space-size`). */
+  childMaxOldSpaceMb?: number;
   /**
    * Builds a `"web-build"` project's web version with its plugin and says
    * which folder to serve; undefined when the project isn't built that way.
@@ -282,7 +289,8 @@ export class PreviewManager {
         .filter((session) => timeoutOf(session) > 0 && running(session))
         .sort((a, b) => (b.idleSince ?? 0) - (a.idleSince ?? 0));
       const oldest = waiting.at(-1);
-      if (waiting.length <= MAX_UNUSED_PREVIEWS || !oldest || stopped.has(oldest))
+      const maxUnused = this.options.maxUnusedPreviews ?? MAX_UNUSED_PREVIEWS;
+      if (waiting.length <= maxUnused || !oldest || stopped.has(oldest))
         return;
       stopped.add(oldest);
       await this.stop(oldest.project, "idle");
@@ -309,6 +317,7 @@ export class PreviewManager {
   }
 
   #automaticAllowed(session: PreviewSession): boolean {
+    if (this.options.disableAutoStart) return false;
     return (
       this.#sessions.get(session.project.id) === session &&
       supportsWebPreview(session.project) &&
@@ -435,8 +444,17 @@ export class PreviewManager {
       assertCurrent();
       const port = await availablePort(project.previewPort);
       assertCurrent();
-      const environment = {
-        ...projectProcessEnvironment(),
+      const baseEnvironment = projectProcessEnvironment();
+      const environment: NodeJS.ProcessEnv = {
+        ...baseEnvironment,
+        ...(this.options.childMaxOldSpaceMb
+          ? {
+              NODE_OPTIONS: appendNodeMemoryOptions(
+                baseEnvironment.NODE_OPTIONS,
+                this.options.childMaxOldSpaceMb,
+              ),
+            }
+          : {}),
         BROWSER: "none",
         HOST: "127.0.0.1",
         PORT: String(port),

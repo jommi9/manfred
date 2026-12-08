@@ -13,6 +13,8 @@ export interface DesktopRuntimeState {
   error?: string;
   /** Started with no plugins running, to recover from one that breaks the app. */
   safeMode?: boolean;
+  /** Started in low-memory mode with aggressive heap, cache, and idle eviction limits. */
+  lowMemory?: boolean;
 }
 
 export interface DesktopRuntimeService {

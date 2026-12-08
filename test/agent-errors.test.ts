@@ -108,6 +108,12 @@ describe("agent error diagnostics", () => {
     expect(normalizeAgentError("The request parameter messages is invalid or missing.", { statusCode: 400, errorCode: "20015" }).code).toBe("invalid_request");
   });
 
+  it("names Anthropic's refusal of a Claude plan signed in to another app", () => {
+    const message = '400 {"type":"error","error":{"type":"invalid_request_error","message":"Third-party apps now draw from your extra usage, not your plan limits. Add more at claude.ai/settings/usage and keep going."}}';
+    expect(normalizeAgentError(message, { statusCode: 400, provider: "anthropic" }).code).toBe("plan_needs_agent");
+    expect(normalizeAgentError("This provider counts its plan only in Claude Code. Choose one of its models, or add an API key in Settings.").code).toBe("plan_needs_agent");
+  });
+
   it("handles a thrown SDK object directly without converting it to an assistant message", () => {
     expect(thrownAgentError({ message: "Authentication failed", status: 401 })).toMatchObject({ message: "Authentication failed", code: "authentication_failed" });
     const unreadable = new Error();

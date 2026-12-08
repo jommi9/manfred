@@ -18,6 +18,10 @@ interface CreateWindowOptions {
   rendererFile?: string;
   rendererHash?: string;
   sidebarVibrancy?: boolean;
+  /** Set false to disable Chromium's spellchecker dictionaries in this window. */
+  spellcheck?: boolean;
+  /** True when the desktop app started in low-memory mode. */
+  lowMemory?: boolean;
   /** Draws the window's controls in the app on Windows, in place of a native title bar. */
   integratedWindowControls?: boolean;
   contentSize?: { width: number; height: number };
@@ -100,6 +104,7 @@ export async function createDesktopWindow(options: CreateWindowOptions): Promise
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      ...(options.spellcheck === false ? { spellcheck: false } : {}),
       ...(options.hidden ? { backgroundThrottling: false } : {}),
     },
   });
@@ -112,7 +117,7 @@ export async function createDesktopWindow(options: CreateWindowOptions): Promise
   window.webContents.ipc.on("ohmygame:desktop-runtime", (event) => {
     const frame = event.senderFrame;
     event.returnValue = frame && !window.isDestroyed() && frame === window.webContents.mainFrame && isRendererPage(frame.url, rendererTarget)
-      ? { url: options.runtime.url, token: options.runtime.token }
+      ? { url: options.runtime.url, token: options.runtime.token, ...(options.lowMemory ? { lowMemory: true } : {}) }
       : null;
   });
 

@@ -84,6 +84,7 @@ export const PROVIDER_ICONS: Readonly<Partial<Record<string, ProviderIcon>>> = {
   "claude-code-cli": color(claudeCode),
   "codex-cli": color(codex),
   "opencode-cli": monochrome(openCode),
+  "antigravity-cli": color(google),
   // Not supported yet; Agents lists it as coming soon.
   opencode: monochrome(openCode),
   "opencode-go": monochrome(openCode),

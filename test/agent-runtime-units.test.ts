@@ -781,3 +781,34 @@ describe("coding agent discovery", () => {
     expect(env.OHMYGAME_EXTERNAL_MCP_DISABLED).toBe("1");
   });
 });
+
+describe("Antigravity under Google's terms", () => {
+  it("runs only as a conversation's agent, on the plan, and is where a Google plan goes", async () => {
+    const { standaloneRuntime } = await import("../src/daemon/agent-runtimes/service.js");
+    const { planAgent } = await import("../src/shared/agent-runtimes.js");
+    // Never a bare model for answers outside conversations (Antigravity terms, section 6(b)).
+    expect(standaloneRuntime("antigravity-cli")).toBe(false);
+    expect(standaloneRuntime("claude-code-cli")).toBe(true);
+    // An API key in the environment would move it off the plan to metered billing.
+    const environment = agentEnvironment("antigravity-cli", "/usr/local/bin/agy", {}, { PATH: "/usr/bin", HOME: "/home/player", GEMINI_API_KEY: "key" });
+    expect(environment.GEMINI_API_KEY).toBeUndefined();
+    expect(planAgent("google")).toBe("antigravity-cli");
+    expect(planAgent("anthropic")).toBe("claude-code-cli");
+    expect(planAgent("openai")).toBeUndefined();
+  });
+
+  it("doesn't carry on by itself after a limit resets until the person turns that on", async () => {
+    const { AgentRuntimeSettingsStore } = await import("../src/daemon/agent-runtimes/settings.js");
+    const directory = await mkdtemp(path.join(os.tmpdir(), "ohmygame-continue-"));
+    await writeFile(path.join(directory, "agent-runtimes.json"), JSON.stringify({ version: 2, runtimes: { "codex-cli": { enabled: true }, "antigravity-cli": { enabled: true } } }));
+    try {
+      const settings = new AgentRuntimeSettingsStore(directory);
+      await settings.load();
+      expect(settings.get("antigravity-cli").autoContinue).toBe(false);
+      expect(settings.get("codex-cli").autoContinue).toBe(true);
+      expect(settings.get("claude-code-cli").autoContinue).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
