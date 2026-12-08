@@ -22,7 +22,7 @@ import { readPluginIconAsset, readPluginScreenshot, registerPluginIconRoutes, se
 import { PluginMediaProviders } from "./plugin-media-providers.js";
 import { PluginModelProviders } from "./plugin-model-providers.js";
 import { pluginAgentDefinitions, pluginAgentIconFile } from "./plugin-agents.js";
-import { setPluginAgentDefinitions } from "./agent-runtimes/definitions.js";
+import { AGENT_RUNTIME_DEFINITIONS, setPluginAgentDefinitions } from "./agent-runtimes/definitions.js";
 import type { EffectiveMcpConfig, McpGuard } from "./plugin-mcp-host.js";
 import { sniffImageType } from "./image-format.js";
 import { registerModelThumbnailRoutes } from "./model-thumbnail-routes.js";
@@ -70,7 +70,7 @@ import { BrowserSettingsStore, BrowserStoreError, ProjectBrowserStore } from "./
 import { USER_INSTRUCTIONS_MAX_CHARACTERS, type AgentInstructionsView, type ConversationInstructions } from "../shared/agent-instructions.js";
 import { LocalMultiplayerRuntime } from "./local-multiplayer.js";
 import { moveLocalGameServices, moveWorkspaceMultiplayer, readWorkspaceMultiplayer } from "./multiplayer-workspace.js";
-import { ACCOUNT_RUNTIME_IDS, isAccountRuntimeId, isAccountProfileIds, isAgentRuntimeId, nativeEffort, type AgentRuntimeId, type AnswerApprovalRequest } from "../shared/agent-runtimes.js";
+import { ACCOUNT_RUNTIME_IDS, isAccountRuntimeId, isAccountProfileIds, isAgentRuntimeId, nativeEffort, planAgent, type AgentRuntimeId, type AnswerApprovalRequest } from "../shared/agent-runtimes.js";
 import { ConversationManager, sessionDirectory, type StoredConversation } from "./conversations.js";
 import { ConversationImageStore } from "./conversation-images.js";
 import { OwnedPlaytestDriver } from "./owned-playtest.js";
@@ -213,6 +213,7 @@ import { EXTERNAL_MCP_PATH, EXTERNAL_MCP_ROOTS_HEADER, type ExternalAgentSetting
 import type { UpdateWebSearchSettings } from "../shared/web-search.js";
 import { WebSearchSettingsStore } from "./web-search-settings.js";
 import { WebSearchService } from "./web-search.js";
+import { LOW_MEMORY_PROFILE } from "../shared/low-memory.js";
 
 export interface AppOptions {
   cloudApiUrl?: string;
@@ -272,6 +273,8 @@ export interface AppOptions {
   preinstalledPluginsDirectory?: string;
   /** Safe mode: every plugin is off, its own choices kept for when the app starts normally. */
   pluginSafeMode?: boolean;
+  /** Low-memory mode: aggressive preview, extension host, and agent session eviction + heap caps. */
+  lowMemoryMode?: boolean;
   /** Catalog and covers bundled with the app; omitted means no examples. */
   examplesDirectory?: string;
   /** Full example folders already prepared in a development checkout. */
@@ -694,7 +697,14 @@ export function createApp(options: AppOptions = {}) {
   const agentPanels = new AgentPanels();
   const playtestHost = new PlaytestHostSettings(dataDirectory, options.playtestFetch);
   const playtestLinks = new PlaytestLinks(playtestHost, options.playtestFetch);
+  const lowMemory = options.lowMemoryMode === true;
   const previews = new PreviewManager(events, {
+    ...(lowMemory ? {
+      maxUnusedPreviews: LOW_MEMORY_PROFILE.previewMaxUnused,
+      idleTimeoutMs: LOW_MEMORY_PROFILE.previewIdleTimeoutMs,
+      disableAutoStart: LOW_MEMORY_PROFILE.disablePreviewAutoStart,
+      childMaxOldSpaceMb: LOW_MEMORY_PROFILE.previewChildMaxOldSpaceMb,
+    } : {}),
     tuning: gameTuning,
     // A note the person left while playing, with what the daemon knows of that moment. The editor's
     // own notes go to its next message; events are replayed, so it takes each one once.
@@ -750,7 +760,7 @@ export function createApp(options: AppOptions = {}) {
     return address && typeof address === "object" ? `http://127.0.0.1:${address.port}` : undefined;
   });
   /** Whether a model's provider is on: a Pi provider in Providers, or a coding agent turned on there. */
-  const modelProviderEnabled = (provider: string) => isAgentRuntimeId(provider) ? agentRuntimes.has(provider) && agentRuntimes.settings.get(provider).enabled : providerEnabled(provider);
+  const modelProviderEnabled = (provider: string) => isAgentRuntimeId(provider) ? agentRuntimes.has(provider) && agentRuntimes.settings.get(provider).enabled : modelsUsable(provider);
   const webSearch = new WebSearchService(webSearchSettings, options.webSearchFetch);
   const openAIEndpoint = new ModelEndpointSettingsStore(
     dataDirectory,
@@ -774,6 +784,28 @@ export function createApp(options: AppOptions = {}) {
       openAIEndpointRegistered = false;
     }
   };
+  // Providers whose stored sign-in is a plan that counts only in the vendor's
+  // own agent (`planAgent`): kept, so nothing the person saved is lost, but
+  // their models stay out of every list and are never called.
+  let planOnlySignIns = new Set<string>();
+  const syncPlanSignIns = async (runtime: ModelRuntime) => {
+    planOnlySignIns = new Set((await runtime.listCredentials())
+      .filter((credential) => credential.type === "oauth" && planAgent(credential.providerId))
+      .map((credential) => credential.providerId));
+  };
+  const syncSignIns = async (runtime: ModelRuntime) => {
+    await syncOpenAIEndpoint(runtime);
+    await syncPlanSignIns(runtime);
+  };
+  /** Whether a Pi provider's models can answer: turned on, and not a plan only its own agent may use. */
+  const modelsUsable = (id: string) => providerEnabled(id) && !planOnlySignIns.has(id);
+  /** Why a Pi provider's model can't answer, in the words a request is refused with. */
+  const unusableProviderError = (id: string) => {
+    const agent = planOnlySignIns.has(id) ? planAgent(id) : undefined;
+    return agent
+      ? `This provider counts its plan only in ${AGENT_RUNTIME_DEFINITIONS[agent].name}. Choose one of its models, or add an API key in Settings.`
+      : "The selected provider is disabled. Enable it in Settings to continue.";
+  };
   const catalogRefresh = new ModelCatalogRefresh((id) => providerEnabled(id) && !providerModelSettings.isCustom(id));
   let modelRuntimePromise: Promise<ModelRuntime> | undefined;
   const getModelRuntime = () => modelRuntimePromise ??= (async () => {
@@ -781,7 +813,7 @@ export function createApp(options: AppOptions = {}) {
       authPath: path.join(piAgentDirectory, "auth.json"),
       modelsPath: path.join(piAgentDirectory, "models.json"),
     })))();
-    await syncOpenAIEndpoint(runtime);
+    await syncSignIns(runtime);
     catalogRefresh.schedule(runtime);
     return runtime;
   })();
@@ -792,7 +824,7 @@ export function createApp(options: AppOptions = {}) {
   };
   const resolveModel = (runtime: ModelRuntime, model: RuntimeModel | undefined) => model ? resolveModels(runtime, [model])[0] : undefined;
   const availableModel = async (provider: string, id: string) => {
-    if (!providerEnabled(provider)) return undefined;
+    if (!modelsUsable(provider)) return undefined;
     const runtime = await getModelRuntime();
     return resolveModel(runtime, (await runtime.getAvailable(provider)).find((model) => model.id === id));
   };
@@ -800,7 +832,7 @@ export function createApp(options: AppOptions = {}) {
   // models and the coding agents' that can run sealed.
   const textModels = new TextModels({
     runtime: getModelRuntime,
-    piModels: async (runtime) => resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider)))
+    piModels: async (runtime) => resolveModels(runtime, (await runtime.getAvailable()).filter((model) => modelsUsable(model.provider)))
       .filter((model) => providerModelSettings.isVisible(model)),
     piDefault: () => configuredDefaultModel(dataDirectory, piAgentDirectory),
     // Either field set by the project makes the default its own; the other may come from the app's.
@@ -838,7 +870,7 @@ export function createApp(options: AppOptions = {}) {
     // Same ID Pi's own CLI uses, persisted in the agent directory's global settings.
     getDeviceId: () => SettingsManager.create(piAgentDirectory, piAgentDirectory).getOrCreateDeviceId(),
     onCredentialsChanged: async (runtime, providerId) => {
-      await syncOpenAIEndpoint(runtime);
+      await syncSignIns(runtime);
       catalogRefresh.invalidate(providerId);
       void catalogRefresh.refresh(runtime, providerId, true).catch(() => {});
     },
@@ -1012,6 +1044,13 @@ export function createApp(options: AppOptions = {}) {
     },
     onBundledError: (err) => app.log.warn({ err }, "Could not index the bundled plugins"),
     ...(options.pluginSafeMode ? { safeMode: true } : {}),
+    ...(lowMemory ? {
+      hosts: {
+        idleMs: LOW_MEMORY_PROFILE.extensionHostIdleMs,
+        maxHeapMb: LOW_MEMORY_PROFILE.extensionHostMaxHeapMb,
+        optimizeForSize: true,
+      },
+    } : {}),
   });
   // Indexing the bundled plugins starts now; every use of the plugin services waits for it.
   const pluginServicesReady = pluginServices.ready().catch((err: unknown) => app.log.warn({ err }, "Could not load the plugins"));
@@ -1413,6 +1452,11 @@ export function createApp(options: AppOptions = {}) {
     };
   }, (projectId, conversationId, messages) => events.publish(projectId, "scheduled.changed", { messages }, { conversationId }));
   agents = new AgentManager(events, {
+    ...(lowMemory ? {
+      idleSessionMs: LOW_MEMORY_PROFILE.agentIdleSessionMs,
+      idleSessionSweepMs: LOW_MEMORY_PROFILE.agentIdleSessionSweepMs,
+      releaseIdleCodingAgents: LOW_MEMORY_PROFILE.releaseIdleCodingAgents,
+    } : {}),
     questionTimeoutSeconds: () => questionnaireSettings.seconds,
     onActivityChange: notifyProjectActivity,
     onMcpToolFailed: (server, tool, message) => {
@@ -1436,6 +1480,7 @@ export function createApp(options: AppOptions = {}) {
       if (isAgentRuntimeId(selected.provider)) return createNativeSession(project, conversation, selected.provider, selected.id);
       const modelRuntime = await getModelRuntime();
       if (!providerEnabled(selected.provider)) throw new Error(`Provider ${selected.provider} is disabled. Enable it in Settings to continue.`);
+      if (!modelsUsable(selected.provider)) throw new Error(unusableProviderError(selected.provider));
       const model = resolveModel(modelRuntime, modelRuntime.getModel(selected.provider, selected.id));
       if (!model || !modelRuntime.hasConfiguredAuth(selected.provider)) {
         throw new Error(`The selected model ${selected.provider}/${selected.id} is not available`);
@@ -1989,7 +2034,7 @@ export function createApp(options: AppOptions = {}) {
     for (const id of ACCOUNT_RUNTIME_IDS) profiles[id] ??= "system";
     const runtime = await getModelRuntime();
     const loading = catalogRefresh.schedule(runtime);
-    const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider))).filter((model) => providerModelSettings.isVisible(model));
+    const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => modelsUsable(model.provider))).filter((model) => providerModelSettings.isVisible(model));
     const native = await agentRuntimes.models(profiles);
     const models = [
       ...available.map((model) => ({ provider: model.provider, id: model.id, name: model.name, providerName: runtime.getProvider(model.provider)?.name ?? model.provider, levels: supportedReasoningLevels(model) as string[] })),
@@ -2009,7 +2054,7 @@ export function createApp(options: AppOptions = {}) {
     changeReasoning: changeConversationReasoning,
     prepare: async (project, conversation) => {
       const selected = await conversations.model(project, conversation);
-      if (selected && !modelProviderEnabled(selected.provider)) throw new Error("The selected provider is disabled. Enable it in Settings to continue.");
+      if (selected && !modelProviderEnabled(selected.provider)) throw new Error(unusableProviderError(selected.provider));
       if (!selected && !agents.sessionRuntime(project.id, conversation.summary.id) && !await startConversationOnDefault(project, conversation)) throw new Error("Choose a model in OhMyGame first");
       if (project.pluginType) {
         const ready = await pluginServices.projectReady(project.workspacePath, project.pluginType.id, "en");
@@ -3844,8 +3889,8 @@ export function createApp(options: AppOptions = {}) {
       catch (cause) { return reply.code(cause instanceof CanvasError ? cause.statusCode : 500).send({ error: cause instanceof Error ? cause.message : String(cause) }); }
       if (table.revision !== request.body.revision) return reply.code(409).send({ error: "The table changed. Retry with the latest version." });
     }
-    if (request.body.model && !isAgentRuntimeId(request.body.model.provider) && !providerEnabled(request.body.model.provider))
-      return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
+    if (request.body.model && !isAgentRuntimeId(request.body.model.provider) && !modelsUsable(request.body.model.provider))
+      return reply.code(409).send({ error: unusableProviderError(request.body.model.provider) });
     const model = await textModels.choose(request.body.model, project.workspacePath);
     if (!model) return reply.code(409).send({ error: request.body.model ? "The selected language model is not available" : "No language model is configured" });
     const selected = model.ref;
@@ -4355,7 +4400,7 @@ export function createApp(options: AppOptions = {}) {
     for (const runtime of ACCOUNT_RUNTIME_IDS) if (profiles[runtime]) profiles[runtime] = agentRuntimes.settings.resolveProfileId(runtime, profiles[runtime]);
     const runtime = await getModelRuntime();
     const loadingProviders = catalogRefresh.schedule(runtime);
-    const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider)));
+    const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => modelsUsable(model.provider)));
     const models = available.filter((model) => providerModelSettings.isVisible(model));
     const hidden = available.filter((model) => !providerModelSettings.isVisible(model));
     const defaultModel = findAgentModel(models, configuredDefaultModel(dataDirectory, piAgentDirectory));
@@ -4387,6 +4432,22 @@ export function createApp(options: AppOptions = {}) {
     };
   });
 
+  // Settings → Providers: a plan that counts only in the vendor's own coding
+  // agent is used there. Turns the agent on and, when the app's default model
+  // was this provider's (or there was none), makes the agent's own default
+  // the app's, so conversations and text features answer on the plan.
+  app.post<{ Params: { providerId: string } }>("/settings/models/providers/:providerId/plan-agent", async (request, reply) => {
+    const agent = planAgent(request.params.providerId);
+    if (!agent || !(await agentRuntimes.known(agent))) return reply.code(404).send({ error: "This provider has no coding agent for its plan" });
+    const status = await agentRuntimes.update(agent, { enabled: true });
+    const previous = configuredDefaultModel(dataDirectory, piAgentDirectory);
+    if (!agentRuntimes.settings.defaultModel() && (!previous || previous.provider === request.params.providerId)) {
+      const model = (await agentRuntimes.models()).models.find((candidate) => candidate.provider === agent);
+      if (model) await agentRuntimes.settings.setDefaultModel({ model: { provider: agent, id: model.id } });
+    }
+    return status;
+  });
+
   app.put<{ Body: UpdateAgentDefaultsRequest }>("/models/default", { schema: agentDefaultsSchema }, async (request, reply) => {
     if (isAgentRuntimeId(request.body.model.provider)) {
       if (request.body.reasoningLevel !== undefined) return reply.code(400).send({ error: "Use nativeReasoningLevel for a coding agent's model" });
@@ -4399,7 +4460,7 @@ export function createApp(options: AppOptions = {}) {
     }
     if (request.body.nativeReasoningLevel !== undefined) return reply.code(400).send({ error: "Native reasoning is only available for coding agents" });
     if (request.body.reasoningLevel === undefined) return reply.code(400).send({ error: "Invalid agent defaults" });
-    if (!providerEnabled(request.body.model.provider)) return reply.code(400).send({ error: "Provider is disabled" });
+    if (!modelsUsable(request.body.model.provider)) return reply.code(400).send({ error: unusableProviderError(request.body.model.provider) });
     const model = await availableModel(request.body.model.provider, request.body.model.id);
     if (!model) return reply.code(400).send({ error: "Model is not available" });
     if (!supportedReasoningLevels(model).includes(request.body.reasoningLevel)) {
@@ -4581,7 +4642,7 @@ export function createApp(options: AppOptions = {}) {
   }, async (request, reply) => {
     if (request.body.status === "completed") {
       const runtime = await getModelRuntime();
-      const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider)))
+      const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => modelsUsable(model.provider)))
         .filter((model) => providerModelSettings.isVisible(model));
       if (!available.length && !(await agentRuntimes.models()).models.length)
         return reply.code(409).send({ error: "Connect a language model before completing setup." });
@@ -4625,7 +4686,7 @@ export function createApp(options: AppOptions = {}) {
     minimaxSettingsMigrated: options.minimaxSettingsMigrated,
     seedanceSettingsMigrated: options.seedanceSettingsMigrated,
     doubaoVoiceSettings,
-    syncOpenAIEndpoint,
+    syncOpenAIEndpoint: syncSignIns,
     openAIImages,
     doubaoSpeechProvider,
     providerEnabled,
@@ -4721,7 +4782,7 @@ export function createApp(options: AppOptions = {}) {
   async function defaultPiModel(): Promise<RuntimeModel | undefined> {
     const runtime = await getModelRuntime();
     return preferredAgentModel(
-      resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider) && providerModelSettings.isVisible(model))),
+      resolveModels(runtime, (await runtime.getAvailable()).filter((model) => modelsUsable(model.provider) && providerModelSettings.isVisible(model))),
       undefined,
       configuredDefaultModel(dataDirectory, piAgentDirectory),
     );
@@ -5405,7 +5466,7 @@ export function createApp(options: AppOptions = {}) {
       const conversation = await conversations.get(project, request.params.conversationId);
       if (!conversation) return reply.code(404).send({ error: "Conversation not found" });
       let selectedModel = await conversations.model(project, conversation);
-      if (selectedModel && !modelProviderEnabled(selectedModel.provider)) return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
+      if (selectedModel && !modelProviderEnabled(selectedModel.provider)) return reply.code(409).send({ error: unusableProviderError(selectedModel.provider) });
       if (!request.body?.prompt?.trim() && !request.body?.images?.length && !request.body?.attachments?.length) return reply.code(400).send({ error: "Prompt or attachment is required" });
       // A conversation started before any model was available runs on the one its picker shows now.
       if (!selectedModel && !agents.sessionRuntime(project.id, conversation.summary.id)) selectedModel = await startConversationOnDefault(project, conversation);
@@ -5564,7 +5625,7 @@ export function createApp(options: AppOptions = {}) {
       const conversation = await conversations.get(project, request.params.conversationId);
       if (!conversation) return reply.code(404).send({ error: "Conversation not found" });
       const selectedModel = await conversations.model(project, conversation);
-      if (selectedModel && !modelProviderEnabled(selectedModel.provider)) return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
+      if (selectedModel && !modelProviderEnabled(selectedModel.provider)) return reply.code(409).send({ error: unusableProviderError(selectedModel.provider) });
       try {
         const turn = await agents.compact(project, conversation, request.body?.instructions?.trim() || undefined);
         await turn.result;
@@ -5717,7 +5778,7 @@ export function createApp(options: AppOptions = {}) {
       const conversation = await conversations.get(project, request.params.conversationId);
       if (!conversation) return reply.code(404).send({ error: "Conversation not found" });
       const selectedModel = await conversations.model(project, conversation);
-      if (selectedModel && !modelProviderEnabled(selectedModel.provider)) return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
+      if (selectedModel && !modelProviderEnabled(selectedModel.provider)) return reply.code(409).send({ error: unusableProviderError(selectedModel.provider) });
       if (!request.body.prompt.trim()) return reply.code(400).send({ error: "Prompt is required" });
       try {
         const turn = await agents.reviseLast(project, conversation, request.body.prompt, async (reference) => ({

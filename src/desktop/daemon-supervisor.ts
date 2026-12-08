@@ -9,6 +9,8 @@ interface SupervisorOptions extends StartDaemonOptions {
   onState?: (state: DesktopRuntimeState) => void;
   /** Starts in safe mode, with no plugins running, as `--safe-mode` asks. */
   safeMode?: boolean;
+  /** Starts in low-memory mode with aggressive heap, cache, and idle eviction limits. */
+  lowMemory?: boolean;
   maxAutomaticRestarts?: number;
   restartWindowMs?: number;
 }
@@ -25,9 +27,11 @@ export class DaemonSupervisor {
   #stopped = false;
   #restarts: number[] = [];
   #safeMode: boolean;
+  readonly #lowMemory: boolean;
 
   constructor(private readonly options: SupervisorOptions) {
     this.#safeMode = options.safeMode ?? false;
+    this.#lowMemory = options.lowMemory ?? false;
   }
 
   get runtime() {
@@ -92,13 +96,15 @@ export class DaemonSupervisor {
       recovered,
       error: this.#state.error,
       ...(this.#safeMode ? { safeMode: true } : {}),
+      ...(this.#lowMemory ? { lowMemory: true } : {}),
     });
     try {
       await previous?.stop();
       // An inherited setting never decides the mode; the supervisor does.
-      const { OHMYGAME_SAFE_MODE: _inherited, ...environment } = this.options.environment ?? process.env;
+      const { OHMYGAME_SAFE_MODE: _inherited, OHMYGAME_LOW_MEMORY: _inheritedLowMem, ...environment } = this.options.environment ?? process.env;
       const daemon = await startDaemon({
         ...this.options,
+        lowMemory: this.#lowMemory,
         environment: this.#safeMode ? { ...environment, OHMYGAME_SAFE_MODE: "1" } : environment,
         onUnexpectedExit: (error) => {
           void this.#unexpectedExit(generation, error).catch(() => {});
@@ -115,6 +121,7 @@ export class DaemonSupervisor {
         recovered,
         runtime: daemon.runtime,
         ...(this.#safeMode ? { safeMode: true } : {}),
+        ...(this.#lowMemory ? { lowMemory: true } : {}),
       });
       return this.state();
     } catch (cause) {

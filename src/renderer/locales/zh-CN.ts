@@ -429,6 +429,12 @@ const zhCN: typeof en = {
       hardwareAccelerationTurnOn: "重新开启",
       hardwareAccelerationRestartHint: "重启 OhMyGame 后硬件加速将会恢复。",
       hardwareRestartNow: "立即重启",
+      lowMemoryMode: "低内存模式",
+      lowMemoryModeHint: "通过严格内存上限、按需启动预览以及立即释放闲置标签页、插件和 agent 会话来最小化内存占用。重启后生效。",
+      lowMemoryModeForcedHint: "本次启动使用了 --low-memory 或 OHMYGAME_LOW_MEMORY=1，低内存模式当前已生效。",
+      lowMemoryModeRestartTitle: "重启以应用低内存模式",
+      lowMemoryModeRestartOnHint: "重启后将启用低内存模式。",
+      lowMemoryModeRestartOffHint: "重启后将恢复默认内存设置。",
     },
     agents: {
       back: "回到 Agent",
@@ -591,13 +597,19 @@ const zhCN: typeof en = {
       description: "选择 OhMyGame 连接这个服务商的方式。",
       oauthHint: "在浏览器中用你的账户登录",
       oauthHintOpenAI: "使用你的 ChatGPT 订阅 · 仅支持语言模型，生成图片需要 API key",
-      oauthHintAnthropic: "使用你的 Claude 付费订阅 · 需在 Claude 中开启用量额度（usage credits），Anthropic 可能从中扣费",
       apiKeyHint: "粘贴服务商控制台里的密钥",
     },
     notice: {
       oauth: "浏览器登录已连接。",
       apiKey: "API 密钥已更新。",
       baseUrl: "Base URL 已保存。",
+    },
+    plan: {
+      choice: "通过 {{agent}} 使用你的 {{provider}} 订阅",
+      choiceHint: "{{provider}} 只在 {{agent}} 中按订阅计算用量。将开启 {{agent}}，请在下一页登录它。",
+      use: "使用 {{agent}}",
+      storedTitle: "这个登录无法使用你的订阅",
+      storedHint: "{{provider}} 会把在其他应用中登录的订阅按额外用量计费，因此这里已停用它的模型。使用 {{agent}} 即可按订阅工作，或删除这个登录并添加 API key。",
     },
     signIn: "登录方式",
     browserSignIn: "浏览器登录",
@@ -628,6 +640,7 @@ const zhCN: typeof en = {
       local: "本地端点",
       custom: "自定义端点",
       oauthOrKey: "浏览器登录或 API 密钥",
+      planOrKey: "通过 {{agent}} 使用订阅，或 API 密钥",
       plugin: "来自 {{plugin}}",
     },
     plugin: {
@@ -2435,6 +2448,10 @@ const zhCN: typeof en = {
     notAnswered: "未回答问题",
   },
   agentError: {
+    plan_needs_agent: {
+      title: "你的订阅只能在官方智能体中使用",
+      message: "服务商只在它自己的编程智能体中按订阅计算用量，其他应用会按额外用量计费。请在设置 → 智能体中开启该智能体并选择它的模型，或连接 API key。",
+    },
     runtime_probe_failed: {
       title: "本地 CLI 检查失败",
       message: "无法检查或启动本地编程 agent。请查看下方 CLI 详情，并在设置中重新检查。",

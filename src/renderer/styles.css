@@ -281,6 +281,12 @@ body {
   background: transparent;
 }
 
+.desktop-macos.desktop-low-memory,
+.desktop-macos.desktop-low-memory body,
+.desktop-macos.desktop-low-memory #root {
+  background: var(--color-app);
+}
+
 /* Page content still reads these; app-sidebar.css lays out the frame. */
 .page-frame {
   --home-accent: var(--composer-accent);

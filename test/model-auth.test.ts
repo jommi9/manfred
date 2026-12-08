@@ -19,6 +19,20 @@ describe("model provider authentication", () => {
     }]);
   });
 
+  it("offers a Claude plan through Claude Code instead of signing in here", async () => {
+    const login = vi.fn();
+    const manager = new ModelAuthManager(async () => runtime({ providerId: "anthropic", configured: true, credentialType: "oauth", login }));
+
+    expect(await manager.providers()).toEqual([expect.objectContaining({
+      id: "anthropic",
+      credentialType: "oauth",
+      methods: [{ type: "api_key", label: "Test API key" }],
+      planAgent: "claude-code-cli",
+    })]);
+    await expect(manager.start("anthropic", "oauth")).rejects.toMatchObject({ statusCode: 409 });
+    expect(login).not.toHaveBeenCalled();
+  });
+
   it("bridges prompts and completion without exposing credentials", async () => {
     const login = vi.fn(async (_providerId: string, _method: string, interaction: PiInteraction) => {
       interaction.notify({ type: "progress", message: "Preparing" });

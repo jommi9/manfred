@@ -30,6 +30,15 @@ interface Game {
   fullscreen?: boolean;
   recording?: boolean;
   stopSaving?: () => void;
+  evicted?: boolean;
+  resolveTarget?: () => Promise<WebGamePlayerTarget>;
+}
+
+export interface WebGamePlayerOptions {
+  /** Destroy the embedded preview WebContentsView whenever hidden and recreate on demand. */
+  evictHiddenPreview?: boolean;
+  /** Set false to disable Chromium's spellchecker dictionaries in game views. */
+  spellcheck?: boolean;
 }
 
 export interface WebGamePlayerTarget {
@@ -57,6 +66,7 @@ export class WebGamePlayerWindows {
     private readonly hostUrl: string,
     /** The person pressed the recording shortcut with the game in focus. */
     private readonly onRecordShortcut?: (projectId: string) => void,
+    private readonly options: WebGamePlayerOptions = {},
   ) {}
 
   state(projectId: string): WebGamePlayerState {
@@ -66,13 +76,20 @@ export class WebGamePlayerWindows {
 
   async attach(projectId: string, attachment: string, editor: BrowserWindow, url: string, layout: WebGamePreviewLayout, resolveTarget: () => Promise<WebGamePlayerTarget>): Promise<void> {
     const game = this.#ensure(projectId, url, resolveTarget);
+    game.resolveTarget = resolveTarget;
     const requestedPath = previewPagePath(url);
     const changed = game.editor?.id === attachment && game.editor.requestedPath !== requestedPath;
     const editorAttachment = { ...layout, id: attachment, window: editor, requestedPath };
     game.editor = editorAttachment;
+    if (game.evicted && layout.visible) this.#restoreView(projectId, game, url);
     this.#place(game);
     await game.ready;
     if (this.#games.get(projectId) !== game || game.editor !== editorAttachment) return;
+    if (game.evicted) {
+      if (changed) game.lastUrl = previewPageUrl(webGamePlayerUrl(game.origin ?? new URL(url).origin, url), "editor", game.client);
+      this.onState(this.state(projectId));
+      return;
+    }
     // Reattaching an editor to a running Play window must not reset its route.
     if (new URL(url).origin !== game.origin) {
       const target = await resolveTarget();
@@ -106,6 +123,7 @@ export class WebGamePlayerWindows {
   async capture(projectId: string): Promise<Uint8Array> {
     const game = this.#games.get(projectId);
     if (!game) throw new Error("The game preview is unavailable.");
+    if (game.evicted) this.#restoreView(projectId, game);
     await game.ready;
     await game.navigation;
     if (this.#games.get(projectId) !== game || !game.view || game.crashed) throw new Error("The game preview is unavailable.");
@@ -118,6 +136,7 @@ export class WebGamePlayerWindows {
   async recordingTarget(projectId: string): Promise<{ contents: WebContents; title: string }> {
     const game = this.#games.get(projectId);
     if (!game) throw new Error("The game preview is unavailable.");
+    if (game.evicted) this.#restoreView(projectId, game);
     await game.ready;
     await game.navigation;
     if (this.#games.get(projectId) !== game || !game.view || game.crashed || game.view.webContents.isDestroyed()) {
@@ -155,8 +174,10 @@ export class WebGamePlayerWindows {
 
   async open(projectId: string, request: WebGamePlayerRequest, resolveTarget: () => Promise<WebGamePlayerTarget>): Promise<void> {
     const game = this.#ensure(projectId, request.path, resolveTarget);
+    game.resolveTarget = resolveTarget;
     if (!game.window && !game.opening) {
       game.opening = Promise.resolve().then(async () => {
+        if (game.evicted) this.#restoreView(projectId, game, request.path);
         await game.ready;
         await game.navigation;
         if (this.#games.get(projectId) !== game) throw new Error("Game launch was cancelled.");
@@ -174,7 +195,12 @@ export class WebGamePlayerWindows {
           useContentSize: true, minWidth: Math.min(240, width), minHeight: Math.min(240, height),
           show: false, title: playWindowTitle(game), autoHideMenuBar: true,
           backgroundColor: "#000000",
-          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            spellcheck: this.options.spellcheck ?? false,
+          },
         });
         game.window = window;
         window.on("resize", () => this.#place(game));
@@ -215,6 +241,18 @@ export class WebGamePlayerWindows {
   async refresh(projectId: string, resolveTarget: () => Promise<WebGamePlayerTarget>, reload = false): Promise<void> {
     const game = this.#games.get(projectId);
     if (!game) return;
+    game.resolveTarget = resolveTarget;
+    if (game.evicted) {
+      const target = await resolveTarget();
+      if (this.#games.get(projectId) !== game) return;
+      const current = game.lastUrl ?? target.url;
+      const base = new URL(target.url);
+      game.origin = base.origin;
+      game.title = target.title;
+      game.lastUrl = previewPageUrl(webGamePlayerUrl(base.href, previewPagePath(current)), game.window ? "player" : "editor", game.client);
+      this.onState(this.state(projectId));
+      return;
+    }
     await game.ready;
     await game.navigation.catch(() => {});
     if (this.#games.get(projectId) !== game) return;
@@ -246,18 +284,54 @@ export class WebGamePlayerWindows {
   #ensure(projectId: string, requestedUrl: string, resolveTarget: () => Promise<WebGamePlayerTarget>): Game {
     const existing = this.#games.get(projectId);
     if (existing) return existing;
-    const game: Game = { ready: Promise.resolve(), navigation: Promise.resolve() };
+    const game: Game = { ready: Promise.resolve(), navigation: Promise.resolve(), resolveTarget };
     this.#games.set(projectId, game);
+    this.#mountView(projectId, game, requestedUrl, resolveTarget);
+    return game;
+  }
+
+  #restoreView(projectId: string, game: Game, fallbackUrl?: string): void {
+    if (!game.evicted || !game.resolveTarget) return;
+    game.evicted = false;
+    this.#mountView(projectId, game, game.lastUrl ?? fallbackUrl ?? "/", game.resolveTarget);
+  }
+
+  #evictView(game: Game): void {
+    if (!game.view) return;
+    game.fullscreen = false;
+    game.evicted = true;
+    game.stopSaving?.();
+    game.stopSaving = undefined;
+    const view = game.view;
+    game.view = undefined;
+    if (game.parent && !game.parent.isDestroyed()) game.parent.contentView.removeChildView(view);
+    game.parent = undefined;
+    if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
+  }
+
+  #mountView(projectId: string, game: Game, requestedUrl: string, resolveTarget: () => Promise<WebGamePlayerTarget>): void {
     game.ready = Promise.resolve().then(async () => {
       try {
         const target = await resolveTarget();
         if (this.#games.get(projectId) !== game) throw new Error("Game launch was cancelled.");
         const requested = new URL(requestedUrl, target.url);
-        const url = previewPageUrl(webGamePlayerUrl(target.url, requested.href), game.editor ? "editor" : "player", requested.searchParams.get("__ohmygame_client") ?? undefined);
+        const url = previewPageUrl(webGamePlayerUrl(target.url, requested.href), game.editor ? "editor" : "player", requested.searchParams.get("__ohmygame_client") ?? game.client);
         game.origin = new URL(url).origin;
         game.client = new URL(url).searchParams.get("__ohmygame_client")!;
         game.title = target.title;
-        const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+        game.lastUrl = url;
+        if (this.options.evictHiddenPreview && !game.window && !game.opening && !game.recording && !this.#isEditorVisible(game)) {
+          game.evicted = true;
+          return;
+        }
+        const view = new WebContentsView({
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            spellcheck: this.options.spellcheck ?? false,
+          },
+        });
         game.view = view;
         view.setBackgroundColor("#000000");
         const contents = view.webContents;
@@ -320,16 +394,24 @@ export class WebGamePlayerWindows {
         contents.on("did-frame-navigate", rememberRoute);
         contents.on("did-navigate-in-page", rememberRoute);
         this.#place(game);
+        if (!game.view || game.view !== view || view.webContents.isDestroyed()) return;
         await contents.loadURL(this.hostUrl);
+        if (this.#games.get(projectId) !== game || game.view !== view) return;
         await this.#applyFilter(projectId, game);
+        if (this.#games.get(projectId) !== game || game.view !== view) return;
         await this.#load(game, url);
         if (this.#games.get(projectId) !== game) throw new Error("Game launch was cancelled.");
       } catch (error) {
-        this.#dispose(projectId, game);
+        if (!game.evicted) this.#dispose(projectId, game);
         throw error;
       }
     });
-    return game;
+  }
+
+  #isEditorVisible(game: Game): boolean {
+    const editor = game.editor;
+    if (!editor || editor.window.isDestroyed()) return false;
+    return editor.visible && editor.bounds.width > 0 && editor.bounds.height > 0 && editor.window.isVisible() && !editor.window.isMinimized();
   }
 
   #currentUrl(game: Game): string {
@@ -374,26 +456,42 @@ export class WebGamePlayerWindows {
   }
 
   #place(game: Game): void {
-    if (!game.view || game.view.webContents.isDestroyed()) return;
     const parent = game.window ?? game.editor?.window;
+    let visible = false;
+    if (parent && !parent.isDestroyed()) {
+      if (game.window || game.fullscreen) {
+        visible = parent.isVisible() && !parent.isMinimized();
+      } else if (game.editor) {
+        visible = this.#isEditorVisible(game);
+      }
+    }
+    if (this.options.evictHiddenPreview) {
+      if (!visible && !game.window && !game.opening && !game.recording && game.view) {
+        this.#evictView(game);
+        return;
+      }
+      if (visible && !game.view && game.evicted) {
+        const projectId = [...this.#games].find(([, item]) => item === game)?.[0];
+        if (projectId) this.#restoreView(projectId, game);
+        return;
+      }
+    }
+    if (!game.view || game.view.webContents.isDestroyed()) return;
     if (game.parent !== parent) {
       if (game.parent && !game.parent.isDestroyed()) game.parent.contentView.removeChildView(game.view);
       game.parent = parent;
       if (parent && !parent.isDestroyed()) parent.contentView.addChildView(game.view);
     }
-    let visible = false;
     if (parent && !parent.isDestroyed()) {
       const [width, height] = parent.getContentSize();
       if (game.window || game.fullscreen) {
         game.view.setBounds({ x: 0, y: 0, width, height });
-        visible = parent.isVisible() && !parent.isMinimized();
       } else if (game.editor) {
         const zoom = game.editor.window.webContents.getZoomFactor();
         const input = game.editor.bounds;
         const x = Math.max(0, Math.min(width, Math.round(input.x * zoom)));
         const y = Math.max(0, Math.min(height, Math.round(input.y * zoom)));
         game.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(input.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(input.height * zoom))) });
-        visible = game.editor.visible && input.width > 0 && input.height > 0 && parent.isVisible() && !parent.isMinimized();
       }
     }
     game.view.setVisible(visible);

@@ -7,6 +7,7 @@ import type {
   ModelAuthPrompt,
   ModelProviderSummary,
 } from "../shared/contracts.js";
+import { planAgent } from "../shared/agent-runtimes.js";
 
 type PiInteraction = Parameters<ModelRuntime["login"]>[2];
 type PiPrompt = Parameters<PiInteraction["prompt"]>[0];
@@ -52,7 +53,9 @@ export class ModelAuthManager {
     const credentials = new Map((await runtime.listCredentials()).map((credential) => [credential.providerId, credential.type]));
     return runtime.getProviders().flatMap((provider) => {
       const methods: ModelProviderSummary["methods"] = [];
-      if (provider.auth.oauth) {
+      const agent = planAgent(provider.id);
+      // A plan that counts only in the vendor's own agent is offered there instead.
+      if (provider.auth.oauth && !agent) {
         methods.push({ type: "oauth", label: provider.auth.oauth.loginLabel ?? provider.auth.oauth.name });
       }
       if (provider.auth.apiKey?.login) {
@@ -68,6 +71,7 @@ export class ModelAuthManager {
         ...(status.label ? { source: status.label } : {}),
         ...(credentialType ? { credentialType } : {}),
         methods,
+        ...(agent ? { planAgent: agent } : {}),
       }];
     }).sort((left, right) => left.name.localeCompare(right.name));
   }
@@ -78,6 +82,7 @@ export class ModelAuthManager {
     const provider = runtime.getProvider(providerId);
     if (!provider) throw new ModelAuthError("Model provider not found", 404);
     if (method === "oauth" && !provider.auth.oauth) throw new ModelAuthError("OAuth is not available for this provider", 400);
+    if (method === "oauth" && planAgent(providerId)) throw new ModelAuthError(`${provider.name} counts its plans only in its own coding agent. Turn that on in Settings → Agents`, 409);
     if (method === "api_key" && !provider.auth.apiKey?.login) throw new ModelAuthError("API key setup is not available for this provider", 400);
 
     const operation: AuthOperation = {

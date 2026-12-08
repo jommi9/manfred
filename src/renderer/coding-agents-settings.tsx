@@ -68,6 +68,7 @@ const PERMISSION_MODE_KEYS: Record<
     ":danger-full-access": "codexFullAccess",
   },
   "opencode-cli": { default: "openCodeRules", allow: "openCodeAllow" },
+  "antigravity-cli": { default: "pluginRules", allow: "pluginAllow" },
 };
 
 /** Agents from plugins ask as their own rules say, or are allowed everything. */
@@ -394,7 +395,7 @@ export function CodingAgentDetail({
       }} disabled={busy !== undefined} /> : null}
       {login ? <LoginHint login={login} onOpen={link.open} failed={link.failedUrl === login.url} /> : null}
       <ExternalLinkFallback url={link.failedUrl} />
-      {agent.installed && agent.id !== "opencode-cli" && !agent.plugin ? (
+      {agent.installed && agent.id !== "opencode-cli" && agent.id !== "antigravity-cli" && !agent.plugin ? (
         // OpenCode bills each model provider; its account has no quota of its own.
         <SettingsGroup title={t("agentUsage.title")}>
           <div className="settings-pad">

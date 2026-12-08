@@ -412,6 +412,18 @@
   color: var(--color-danger);
 }
 
+.settings-note.is-warning {
+  display: grid;
+  gap: var(--space-2);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  color: var(--color-text);
+}
+
+.settings-note.is-warning p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
 .settings-note p + p {
   margin-top: var(--space-1);
 }

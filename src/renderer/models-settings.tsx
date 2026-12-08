@@ -32,6 +32,7 @@ import {
   listVideoModelCatalog,
   listAudioModelCatalog,
   loginAgentRuntime,
+  adoptPlanAgent,
   recheckCodexImages,
   saveStorePluginConfiguration,
 } from "./api.js";
@@ -59,7 +60,7 @@ import { followProviderSettings } from "./model-settings-events.js";
 import { HYPER3D_CONNECTION_ID } from "../shared/cloud-models.js";
 import { isLocalModelProvider, LOCAL_MODEL_PROVIDERS, withLocalModelProviders, type LocalModelProviderId } from "./local-model-providers.js";
 import { groupProviders } from "./provider-groups.js";
-import { pluginHash } from "./routes.js";
+import { pluginHash, settingsHash } from "./routes.js";
 import { t } from "./i18n.js";
 // The plugin page shows providers too, before Settings may have loaded.
 import "./settings.css";
@@ -278,7 +279,8 @@ export function ProviderAuthView({ provider, onBack, onCompleted, onOpenAgents }
   if (MINIMAX_PROVIDER_IDS.has(provider.id)) return <MinimaxAuthView provider={provider} onBack={onBack} onCompleted={onCompleted} />;
   if (provider.id === "volcengine-tts") return <AudioProviderAuthView provider={provider} onBack={onBack} onCompleted={onCompleted} />;
   if (provider.id === "elevenlabs") return <ElevenLabsProviderAuthView provider={provider} onBack={onBack} onCompleted={onCompleted} />;
-  const [method, setMethod] = useState<ModelAuthMethod | undefined>(provider.configured ? undefined : provider.methods.length === 1 ? provider.methods[0]?.type : undefined);
+  // A plan that works through a coding agent is a choice of its own beside the one method left.
+  const [method, setMethod] = useState<ModelAuthMethod | undefined>(provider.configured || provider.planAgent ? undefined : provider.methods.length === 1 ? provider.methods[0]?.type : undefined);
   if (provider.configured || provider.id === "openai") return <ConnectedProvider provider={provider} onBack={onBack} onRemoved={onCompleted} />;
   if (!method) return <AuthMethodChoice provider={provider} onBack={onBack} onChoose={setMethod} />;
   return <ActiveProviderAuth provider={provider} method={method} onBack={onBack} onCompleted={onCompleted} />;
@@ -1159,8 +1161,59 @@ function authMethodLabel(method: ModelProviderSummary["methods"][number]): strin
 
 function oauthHint(providerId: string): string {
   if (providerId === "openai") return t("providers.connect.oauthHintOpenAI");
-  if (providerId === "anthropic") return t("providers.connect.oauthHintAnthropic");
   return t("providers.connect.oauthHint");
+}
+
+const PLAN_AGENT_NAMES: Record<string, string> = { "claude-code-cli": "Claude Code", "codex-cli": "Codex", "opencode-cli": "OpenCode", "antigravity-cli": "Antigravity" };
+
+function planAgentWords(provider: Pick<ModelProviderSummary, "name" | "planAgent">): { provider: string; agent: string } {
+  return { provider: provider.name, agent: provider.planAgent ? PLAN_AGENT_NAMES[provider.planAgent] ?? provider.planAgent : "" };
+}
+
+/** Turns on the coding agent a provider's plan counts in and opens its page, where it signs in. */
+function usePlanAgentSwitch(providerId: string): { busy: boolean; error?: string; run: () => void } {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  function run(): void {
+    setBusy(true);
+    setError(undefined);
+    void adoptPlanAgent(providerId).then(
+      (status) => { window.location.hash = settingsHash("agents", status.id); },
+      (cause) => { setError(errorMessage(cause)); setBusy(false); },
+    );
+  }
+  return { busy, ...(error ? { error } : {}), run };
+}
+
+/** The way to use a provider's plan when only its own coding agent counts it. */
+function PlanAgentRow({ provider }: { provider: ModelProviderSummary }) {
+  const plan = usePlanAgentSwitch(provider.id);
+  const words = planAgentWords(provider);
+  return <>
+    <button className="settings-method-row" type="button" disabled={plan.busy} onClick={plan.run}>
+      <span className="settings-method-icon"><UserRound size="sm" /></span>
+      <span className="settings-method-copy">
+        <strong>{t("providers.plan.choice", words)}</strong>
+        <small>{t("providers.plan.choiceHint", words)}</small>
+      </span>
+      {plan.busy ? <Spinner size="sm" /> : <ChevronRight size="sm" />}
+    </button>
+    {plan.error ? <p className="settings-note is-danger" role="alert">{plan.error}</p> : null}
+  </>;
+}
+
+/** A plan sign-in saved before it moved to the coding agent: its models are off, with the way on. */
+function PlanSignInNotice({ provider }: { provider: ModelProviderSummary }) {
+  const plan = usePlanAgentSwitch(provider.id);
+  const words = planAgentWords(provider);
+  return <div className="settings-note is-warning" role="status">
+    <strong>{t("providers.plan.storedTitle")}</strong>
+    <p>{t("providers.plan.storedHint", words)}</p>
+    <div className="settings-form-actions">
+      <Button variant="primary" disabled={plan.busy} onClick={plan.run}>{t("providers.plan.use", words)}</Button>
+    </div>
+    {plan.error ? <p className="settings-note is-danger" role="alert">{plan.error}</p> : null}
+  </div>;
 }
 
 function AuthMethodChoice({ provider, onBack, onChoose }: { provider: ModelProviderSummary; onBack: () => void; onChoose: (method: ModelAuthMethod) => void }) {
@@ -1170,6 +1223,7 @@ function AuthMethodChoice({ provider, onBack, onChoose }: { provider: ModelProvi
       <div className="settings-detail-section">
         <DetailSectionHeader title={t("providers.connect.title")} description={t("providers.connect.description")} />
         <div className="settings-method-list">
+          {provider.planAgent ? <PlanAgentRow provider={provider} /> : null}
           {provider.methods.map((method) => {
             const Icon = method.type === "oauth" ? UserRound : Code2;
             return (
@@ -1241,7 +1295,7 @@ function ConnectedProvider({ provider, onBack, onRemoved }: { provider: Provider
         {displayedProvider.configured ? <><ProviderDeleteButton deletion={deletion} disabled={Boolean(editing) || endpoint.saving} /><ProviderEnableControl provider={displayedProvider} disabled={deletion.busy} onChanged={() => setModelsRevision((value) => value + 1)} /></> : null}
       </ProviderDetailHeader>
       {displayedProvider.configured ? <ProviderDeleteConfirmation provider={{ ...displayedProvider, credentialType: chatConnected ? credentialType : undefined }} deletion={deletion} disabled={Boolean(editing) || endpoint.saving} /> : null}
-      {!chatConnected ? <div className="settings-detail-section"><h4>{t("openAIImages.chatTitle")}</h4><p className="settings-detail-hint">{t("openAIImages.chatHint")}</p><div className="settings-form-actions">{provider.methods.map((method) => <Button key={method.type} disabled={Boolean(editing) || deletion.busy} onClick={() => edit(method.type)}>{authMethodLabel(method)}</Button>)}</div>{authEditor}</div> : null}
+      {!chatConnected ? <div className="settings-detail-section"><h4>{t("openAIImages.chatTitle")}</h4><p className="settings-detail-hint">{t("openAIImages.chatHint")}</p>{provider.planAgent ? <div className="settings-method-list"><PlanAgentRow provider={provider} /></div> : null}<div className="settings-form-actions">{provider.methods.map((method) => <Button key={method.type} disabled={Boolean(editing) || deletion.busy} onClick={() => edit(method.type)}>{authMethodLabel(method)}</Button>)}</div>{authEditor}</div> : null}
       {chatConnected ? <section className="settings-detail-section" aria-label={t("providers.connection.title")}>
         <div className="provider-models-heading">
           <h4>{t("providers.connection.title")}</h4>
@@ -1264,6 +1318,7 @@ function ConnectedProvider({ provider, onBack, onRemoved }: { provider: Provider
       </section> : null}
       {displayedError ? <p className="settings-note is-danger" role="alert">{displayedError}</p> : null}
       {notice ? <p className="settings-note is-success" role="status">{notice}</p> : null}
+      {chatConnected && credentialType === "oauth" && provider.planAgent ? <PlanSignInNotice provider={provider} /> : null}
       {chatConnected ? <ProviderModels key={modelsRevision} providerId={provider.id} /> : null}
       {provider.id === "openai" ? <OpenAIImageModels revision={modelsRevision} disabled={deletion.busy || Boolean(editing)} onChanged={setImageConnected} /> : provider.capabilities.includes("image") ? <ProviderImageModels key={`images-${modelsRevision}`} providerId={provider.id} /> : null}
       {showsEndpoint || showsTransport ? <ProviderAdvanced>
@@ -1458,7 +1513,7 @@ function useProviderEndpoint(providerId: string) {
   return { supported, baseUrl, savedBaseUrl, setBaseUrl, reset: () => setBaseUrl(savedBaseUrl), dirty: baseUrl.trim() !== savedBaseUrl, loading, saving, error, save };
 }
 
-function providerDescription(provider: Pick<ProviderSummary, "id" | "methods" | "custom" | "preset" | "managed" | "plugin">): string {
+function providerDescription(provider: Pick<ProviderSummary, "id" | "name" | "methods" | "custom" | "preset" | "managed" | "plugin" | "planAgent">): string {
   if (provider.plugin) return t("providers.description.plugin", { plugin: provider.plugin.name });
   if (provider.id === "codex-cli") return t("codexImages.description");
   if (provider.id === "hyper3d") return t("providers.description.hyper3d");
@@ -1471,6 +1526,7 @@ function providerDescription(provider: Pick<ProviderSummary, "id" | "methods" | 
   if (provider.custom) return t("providers.description.custom");
   const oauth = provider.methods.some((method) => method.type === "oauth");
   const apiKey = provider.methods.some((method) => method.type === "api_key");
+  if (provider.planAgent) return t("providers.description.planOrKey", planAgentWords(provider));
   if (oauth && apiKey) return t("providers.description.oauthOrKey");
   if (oauth) return t("providers.browserSignIn");
   return t("providers.apiKey");

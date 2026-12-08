@@ -25,7 +25,10 @@ chooses the one new conversations start on, as **Chat** under Providers'
 The coding agent CLIs follow, under **Coding agent CLIs on this computer**; **Rescan** checks for them again. Each row shows whether the CLI
 was found and its version; its page (`#/settings/agents/<id>`) provides
 account and permission controls. The agent whose model new conversations start with is marked **Default**.
-Agents are off by default. Enabling the switch offers their models in the conversation model picker; the
+Agents are off by default. A Claude or Google AI plan connects here, not in
+Providers: Providers' **Your … plan, through Claude Code / Antigravity** turns
+the agent on, makes it the default when Providers' default was that vendor's,
+and opens its page to sign in. Enabling the switch offers their models in the conversation model picker; the
 detail page signs in, checks again, chooses the executable and permissions, and
 explains that the CLI loads the person's existing configuration.
 
@@ -651,7 +654,10 @@ A turn keeps no native session unless the caller asks to continue it
 session deleted afterwards); a plugin ACP agent may keep its own history. A
 continued session keeps the instructions it began with. Only agents that can
 be sealed list their models with `standalone: true`; a plugin agent without a
-`sealed` launch is offered only in conversations.
+`sealed` launch is offered only in conversations. Antigravity (`agy acp`) is
+never sealed: Google's terms allow its CLI behind another app's interface but
+not as a bare model for another agent loop or inference backend, so it works
+only as a conversation's agent, with its own loop and tools.
 
 Canvas text, documents and tables, random ideas, project names and plugins'
 `models.complete` answer with these models in one sealed turn each

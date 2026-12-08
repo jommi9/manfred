@@ -399,7 +399,7 @@ describe("plugin model routes", () => {
       getAvailable: async () => [FAST],
       getModels: () => [FAST],
       getProvider: () => ({ name: "OpenAI" }),
-      hasConfiguredAuth: () => true,
+      hasConfiguredAuth: () => true, listCredentials: async () => [],
       completeSimple,
       refresh: async () => {},
     } as unknown as ModelRuntime;

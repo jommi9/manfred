@@ -32,6 +32,7 @@ import { FileHistoryAutoClear } from "./project-file-history.js";
 import { ExternalLinkFallback, useExternalLink } from "./external-link.js";
 import { AccountUsage } from "./usage-stats.js";
 import "./settings.css";
+import type { LowMemoryModeState } from "../shared/low-memory.js";
 import { readUsageDataEnabled, setUsageDataEnabled } from "./analytics.js";
 
 const BILLING_DASHBOARD_URL = "https://account.ohmygame.ai/account/billing";
@@ -160,6 +161,7 @@ function GeneralSettings() {
       </SettingsGroup>
       {desktop ? (
         <SettingsGroup title={t("settings.general.system")}>
+          {window.ohMyGameDesktop?.lowMemoryMode ? <LowMemoryModeRow /> : null}
           {window.ohMyGameDesktop?.backgroundRunning ? <BackgroundRunningRow /> : null}
           {window.ohMyGameDesktop?.gpuFallback ? <GpuFallbackRow /> : null}
           <SettingsRow title={t("settings.general.keepAwake")} description={t("settings.general.keepAwakeHint")}>
@@ -201,6 +203,48 @@ function BackgroundRunningRow() {
     <SettingsRow title={t("settings.general.backgroundRunning")} description={t(window.ohMyGameDesktop?.platform === "win32" ? "settings.general.backgroundRunningWindowsHint" : "settings.general.backgroundRunningMacHint")}>
       <Switch label={t("settings.general.backgroundRunning")} checked={enabled} disabled={!loaded || busy} onChange={(value) => { void change(value); }} />
     </SettingsRow>
+    {error ? <SettingsNote tone="danger">{error}</SettingsNote> : null}
+  </>;
+}
+
+/** Low-memory launch mode: persisted in desktop userData and applied on startup. */
+function LowMemoryModeRow() {
+  const bridge = window.ohMyGameDesktop!.lowMemoryMode!;
+  const [state, setState] = useState<LowMemoryModeState>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    void bridge.get().then((value) => {
+      if (active) setState(value);
+    }, (cause: unknown) => {
+      if (active) setError(String(cause));
+    });
+    return () => { active = false; };
+  }, [bridge]);
+  async function change(enabled: boolean) {
+    setBusy(true);
+    setError(undefined);
+    try { setState(await bridge.set(enabled)); }
+    catch (cause) { setError(String(cause)); }
+    finally { setBusy(false); }
+  }
+  const needsRestart = state !== undefined && !state.forcedByFlag && state.enabled !== state.active;
+  return <>
+    <SettingsRow title={t("settings.general.lowMemoryMode")} description={t("settings.general.lowMemoryModeHint")}>
+      <Switch label={t("settings.general.lowMemoryMode")} checked={state?.enabled ?? false} disabled={!state || busy} onChange={(value) => { void change(value); }} />
+    </SettingsRow>
+    {state?.forcedByFlag ? (
+      <SettingsNote>{t("settings.general.lowMemoryModeForcedHint")}</SettingsNote>
+    ) : null}
+    {needsRestart ? (
+      <SettingsRow
+        title={t("settings.general.lowMemoryModeRestartTitle")}
+        description={t(state.enabled ? "settings.general.lowMemoryModeRestartOnHint" : "settings.general.lowMemoryModeRestartOffHint")}
+      >
+        <Button size="sm" onClick={() => { void window.ohMyGameDesktop?.restartApp?.(); }}>{t("settings.general.hardwareRestartNow")}</Button>
+      </SettingsRow>
+    ) : null}
     {error ? <SettingsNote tone="danger">{error}</SettingsNote> : null}
   </>;
 }

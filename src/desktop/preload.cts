@@ -8,20 +8,23 @@ import type { WebGamePlayerRequest, WebGamePlayerState, WebGamePreviewLayout } f
 import type { PreviewColorFilter } from "../shared/preview-filter.js";
 import type { BrowserCommand, BrowserMenuLabels, BrowserState, ProjectBrowser } from "../shared/browser.js";
 import type { DaemonRuntime, DesktopRuntimeState } from "../shared/desktop-runtime.js";
+import type { LowMemoryModeState } from "../shared/low-memory.js";
 import type { AgentNotificationPermission, AgentNotificationPreferences, AgentNotificationTarget, AgentResultRead } from "../shared/agent-notifications.js";
 
-function desktopRuntime(): { daemonUrl: string; token: string } {
-  const runtime = ipcRenderer.sendSync("ohmygame:desktop-runtime") as Partial<DaemonRuntime> | null;
+function desktopRuntime(): { daemonUrl: string; token: string; lowMemory: boolean } {
+  const runtime = ipcRenderer.sendSync("ohmygame:desktop-runtime") as (Partial<DaemonRuntime> & { lowMemory?: unknown }) | null;
   if (typeof runtime?.url !== "string" || !runtime.url || typeof runtime.token !== "string" || !runtime.token) {
     throw new Error("Missing desktop runtime");
   }
-  return { daemonUrl: runtime.url, token: runtime.token };
+  return { daemonUrl: runtime.url, token: runtime.token, lowMemory: runtime.lowMemory === true };
 }
 
 if (process.isMainFrame) {
+  const desktop = desktopRuntime();
   contextBridge.exposeInMainWorld("ohMyGameDesktop", Object.freeze({
     platform: process.platform,
-    runtime: Object.freeze(desktopRuntime()),
+    lowMemory: desktop.lowMemory,
+    runtime: Object.freeze({ daemonUrl: desktop.daemonUrl, token: desktop.token }),
     runtimeService: Object.freeze({
       state: () => ipcRenderer.invoke("ohmygame:runtime-state") as Promise<DesktopRuntimeState>,
       restart: (options?: { safeMode?: boolean }) => ipcRenderer.invoke("ohmygame:restart-runtime", { safeMode: options?.safeMode === true }) as Promise<DesktopRuntimeState>,
@@ -48,6 +51,10 @@ if (process.isMainFrame) {
     gpuFallback: Object.freeze({
       get: () => ipcRenderer.invoke("ohmygame:gpu-fallback") as Promise<{ disabled: boolean }>,
       set: (disabled: boolean) => ipcRenderer.invoke("ohmygame:gpu-fallback", disabled) as Promise<{ disabled: boolean }>,
+    }),
+    lowMemoryMode: Object.freeze({
+      get: () => ipcRenderer.invoke("ohmygame:low-memory-mode") as Promise<LowMemoryModeState>,
+      set: (enabled: boolean) => ipcRenderer.invoke("ohmygame:low-memory-mode", enabled) as Promise<LowMemoryModeState>,
     }),
     focusWindow: () => ipcRenderer.invoke("ohmygame:focus-window") as Promise<void>,
     onPrepareClose: (listener: () => Promise<void>) => {

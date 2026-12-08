@@ -429,6 +429,12 @@ const en = {
       hardwareAccelerationTurnOn: "Turn back on",
       hardwareAccelerationRestartHint: "Hardware acceleration returns after OhMyGame restarts.",
       hardwareRestartNow: "Restart now",
+      lowMemoryMode: "Low-memory mode",
+      lowMemoryModeHint: "Minimizes RAM with strict memory limits, on-demand previews, and immediate unloading of idle tabs, plugins, and agent sessions. Applies on restart.",
+      lowMemoryModeForcedHint: "Active for this launch because Manfred was started with --low-memory or OHMYGAME_LOW_MEMORY=1.",
+      lowMemoryModeRestartTitle: "Restart to apply low-memory mode",
+      lowMemoryModeRestartOnHint: "Low-memory mode will take effect after restarting.",
+      lowMemoryModeRestartOffHint: "Standard memory limits will return after restarting.",
     },
     agents: {
       back: "Back to Agents",
@@ -593,13 +599,19 @@ const en = {
       description: "Choose how OhMyGame should connect to this provider.",
       oauthHint: "Sign in with your account in the browser",
       oauthHintOpenAI: "Uses your ChatGPT plan · Language models only; image generation needs an API key",
-      oauthHintAnthropic: "Uses your paid Claude plan · Turn on usage credits in Claude; Anthropic may bill this use to them",
       apiKeyHint: "Paste a key from your provider dashboard",
     },
     notice: {
       oauth: "Browser sign-in connected.",
       apiKey: "API key updated.",
       baseUrl: "Base URL saved.",
+    },
+    plan: {
+      choice: "Your {{provider}} plan, through {{agent}}",
+      choiceHint: "{{provider}} counts its plans only in {{agent}}. Turns on {{agent}}; sign in to it on the next page.",
+      use: "Use {{agent}}",
+      storedTitle: "This sign-in can't use your plan",
+      storedHint: "{{provider}} bills a plan signed in to other apps as extra usage, so its models are off here. Use {{agent}} to work on your plan, or delete this sign-in and add an API key.",
     },
     signIn: "Sign-in",
     browserSignIn: "Browser sign-in",
@@ -630,6 +642,7 @@ const en = {
       local: "Local endpoint",
       custom: "Custom endpoint",
       oauthOrKey: "Browser sign-in or API key",
+      planOrKey: "Your plan through {{agent}}, or API key",
       plugin: "From {{plugin}}",
     },
     plugin: {
@@ -2457,6 +2470,10 @@ const en = {
     notAnswered: "Questions not answered",
   },
   agentError: {
+    plan_needs_agent: {
+      title: "Your plan works only in its own agent",
+      message: "The provider counts this plan only in its own coding agent and bills other apps as extra usage. Turn on that agent in Settings → Agents and choose one of its models, or connect an API key.",
+    },
     runtime_probe_failed: {
       title: "Local CLI check failed",
       message: "The local coding agent could not be checked or started. Review the CLI details below and try checking it again in Settings.",

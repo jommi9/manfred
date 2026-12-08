@@ -22,6 +22,7 @@ import {
   type ProjectBrowser,
 } from "../shared/browser.js";
 import type { WebGamePreviewLayout } from "../shared/web-game-player.js";
+import { DEFAULT_MEMORY_PROFILE } from "../shared/low-memory.js";
 import { installZoomShortcuts } from "./application-menu.js";
 
 /** Pages share this session, apart from the app's and the game preview's, and keep it across restarts. */
@@ -43,6 +44,8 @@ interface Tab {
   title: string;
   favicon?: string;
   error?: string;
+  /** Monotonic activation counter used to evict the least-recently-used background tab. */
+  lastActiveSeq?: number;
 }
 
 interface Editor extends WebGamePreviewLayout {
@@ -53,6 +56,7 @@ interface Editor extends WebGamePreviewLayout {
 
 interface Project {
   selectionRevision: number;
+  activationSeq: number;
   labels: BrowserMenuLabels;
   tabs: Tab[];
   popups: Set<BrowserWindow>;
@@ -68,6 +72,12 @@ export interface BrowserViewsOptions {
   /** Opens a link a page wants in another app, such as mailto:. */
   openExternal: (url: string) => void;
   partition?: string;
+  /** Destroy inactive tabs' WebContentsViews immediately on switch, reloading on demand. */
+  evictInactiveTabs?: boolean;
+  /** Maximum live tab views kept in memory per project (LRU); defaults to 3 (or 1 when `evictInactiveTabs` is true). */
+  maxLiveTabs?: number;
+  /** Set false to disable Chromium's spellchecker dictionaries in browser tabs. */
+  spellcheck?: boolean;
 }
 
 /**
@@ -137,6 +147,7 @@ export class BrowserViews {
         }));
       project = {
         selectionRevision: 0,
+        activationSeq: 0,
         labels,
         tabs,
         popups: new Set(),
@@ -277,6 +288,12 @@ export class BrowserViews {
     if (failure) throw failure.reason;
   }
 
+  /** Drops cached HTTP responses in the browser partition without clearing cookies or login state. */
+  async trimCache(): Promise<void> {
+    if (!this.#session) return;
+    await this.#session.clearCache().catch(() => {});
+  }
+
   #require(projectId: string): Project {
     const project = this.#projects.get(projectId);
     if (!project) throw new Error("The browser isn't open in this project.");
@@ -293,9 +310,23 @@ export class BrowserViews {
     return project?.tabs.find((tab) => tab.id === project.active);
   }
 
-  /** Loads the active tab's page if it hasn't yet, and shows only it. */
+  /** Loads the active tab's page if it hasn't yet, enforces the live-tab LRU budget, and shows only it. */
   #show(projectId: string, project: Project): void {
     const active = this.#activeTab(project);
+    if (active) active.lastActiveSeq = ++project.activationSeq;
+    const maxLive = this.options.evictInactiveTabs
+      ? 1
+      : Math.max(1, this.options.maxLiveTabs ?? DEFAULT_MEMORY_PROFILE.browserMaxLiveTabs);
+    const reserveActive = active && !active.view && active.url ? 1 : 0;
+    const inactiveLive = project.tabs
+      .filter((tab) => tab !== active && Boolean(tab.view))
+      .sort((a, b) => (a.lastActiveSeq ?? 0) - (b.lastActiveSeq ?? 0));
+    let totalLive = inactiveLive.length + (active?.view ? 1 : 0) + reserveActive;
+    for (const tab of inactiveLive) {
+      if (totalLive <= maxLive) break;
+      this.#closeView(project, tab);
+      totalLive -= 1;
+    }
     if (active && !active.view && active.url)
       this.#createView(projectId, project, active);
     this.#place(project);
@@ -330,6 +361,7 @@ export class BrowserViews {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        ...(this.options.spellcheck === false ? { spellcheck: false } : {}),
       },
     });
     tab.view = view;

@@ -786,3 +786,25 @@ it("does not restart when saving equivalent defaults or changing display and pol
     webPreviewSettingsChanged(project, { ...project, previewMode: "static" }),
   ).toBe(true);
 });
+
+it("skips automatic startup and stops unleased previews immediately in low-memory configuration", async () => {
+  const { project } = await fixture();
+  const preview = manager({
+    disableAutoStart: true,
+    maxUnusedPreviews: 0,
+    idleTimeoutMs: 60_000,
+  });
+  preview.acquire(project, "editor:low-mem", true);
+  await preview.automatic(project);
+  expect(project.preview.status).toBe("stopped");
+
+  const url = await preview.ensureStarted(project, true);
+  expect(project.preview.status).toBe("ready");
+  expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+/);
+
+  preview.release(project, "editor:low-mem");
+  await vi.waitFor(() => {
+    expect(project.preview.status).toBe("stopped");
+    expect(project.preview.stopReason).toBe("idle");
+  });
+});

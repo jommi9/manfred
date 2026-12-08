@@ -179,9 +179,9 @@ export interface AgentRunResult {
   nativeSession?: string;
 }
 
-/** Whether an agent can run sealed: the built-in CLIs can, plugin agents when they declare how. */
+/** Whether an agent can run sealed: the built-in CLIs with their own adapter can, ACP agents when they declare how. */
 export function standaloneRuntime(runtime: AgentRuntimeId): boolean {
-  if (isBuiltInAgentRuntimeId(runtime)) return true;
+  if (isBuiltInAgentRuntimeId(runtime) && !agentRuntimeDefinition(runtime).acp) return true;
   return Boolean(agentRuntimeDefinition(runtime).acp?.sealed);
 }
 

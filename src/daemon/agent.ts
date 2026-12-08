@@ -460,6 +460,12 @@ interface AgentManagerOptions {
   errorDiagnostics?: () => NonNullable<ThreadItemError["diagnostics"]>;
   /** Told when a call to an MCP server fails, so the plugin that runs it can log it. */
   onMcpToolFailed?: (server: string, tool: string, message: string) => void;
+  /** Idle timeout before releasing cached in-memory sessions; defaults to 15 minutes. */
+  idleSessionMs?: number;
+  /** Sweep cadence for idle sessions; defaults to 60 seconds. */
+  idleSessionSweepMs?: number;
+  /** When true, also release idle external coding-agent sessions (Claude Code, Codex, OpenCode). */
+  releaseIdleCodingAgents?: boolean;
 }
 
 interface UndoneChanges {
@@ -1885,7 +1891,7 @@ export class AgentManager {
     const unsubscribe = session.subscribe((event) => this.#forwardEvent(project.id, conversation.summary.id, event));
     const managed: ManagedSession = { session, unsubscribe, lastUsed: Date.now(), ...(session.runtime ? { runtimeRevision: runtimeRevisions.get(session.runtime) ?? 0 } : {}) };
     this.#sessions.set(key, managed);
-    this.#idleSessionSweep ??= setInterval(() => this.#releaseIdleSessions(), IDLE_SESSION_SWEEP_MS);
+    this.#idleSessionSweep ??= setInterval(() => this.#releaseIdleSessions(), this.options.idleSessionSweepMs ?? IDLE_SESSION_SWEEP_MS);
     this.#idleSessionSweep.unref();
     return managed;
   }
@@ -2416,13 +2422,16 @@ export class AgentManager {
    */
   #releaseIdleSessions(): void {
     const now = Date.now();
+    const idleLimit = this.options.idleSessionMs ?? IDLE_SESSION_MS;
+    const releaseCodingAgents = this.options.releaseIdleCodingAgents === true;
     for (const [key, managed] of this.#sessions) {
-      if (managed.session.runtime) continue;
+      if (managed.session.runtime && !releaseCodingAgents) continue;
       const busy = this.#activeTurns.has(key) || this.#revisions.has(key) || this.#archiving.has(key)
         || this.#sessionChanges.has(key) || this.#queueMutations.has(key)
-        || Boolean(this.#pendingPrompts.get(key)?.length) || Boolean(this.#steeringPrompts.get(key)?.length);
+        || Boolean(this.#pendingPrompts.get(key)?.length) || Boolean(this.#steeringPrompts.get(key)?.length)
+        || Boolean(this.#approvals.get(key)?.size) || Boolean(this.#questionnaires.get(key)?.size);
       if (busy) managed.lastUsed = now;
-      else if (now - managed.lastUsed >= IDLE_SESSION_MS) void this.#forgetConversation(key);
+      else if (now - managed.lastUsed >= idleLimit) void this.#forgetConversation(key);
     }
   }
 

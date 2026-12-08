@@ -381,7 +381,7 @@ describe("plugin page tools in the app", () => {
       { role: "assistant", content: [{ type: "text", text: "Ricochet is open." }], stopReason: "stop", usage: { input: 9, output: 3 } },
     ];
     const completeSimple = vi.fn(async () => replies.shift());
-    const runtime = { getAvailable: async () => [model], getModels: () => [model], getProvider: () => ({ name: "OpenAI" }), hasConfiguredAuth: () => true, completeSimple, refresh: async () => {} } as unknown as ModelRuntime;
+    const runtime = { getAvailable: async () => [model], getModels: () => [model], getProvider: () => ({ name: "OpenAI" }), hasConfiguredAuth: () => true, listCredentials: async () => [], completeSimple, refresh: async () => {} } as unknown as ModelRuntime;
     const { app, project } = await setup({ runtime, withOtherPlugin: true });
     const effect = "fx/ricochet.js";
     const original = "export const meta = { bounces: 1 };";
