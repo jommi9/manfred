@@ -34,20 +34,51 @@ The daemon keeps them only once the host has answered with that key.
 - A game whose `package.json` has no `build` script, only one that serves it, shares the `dist`,
   `build` or `out` folder it made itself (with a script of its own, say), as it is. Export does
   the same; publishing still wants a `build` script.
+- `POST` takes `{ options }`, what friends get (below); without it an upload keeps the link's last
+  options. `GET` gives the link's options, or what a first share starts from, and `shareable`: the
+  number of saved values in the game's tuning file and its agent-built panels.
 - `DELETE /projects/:id/playtest-link` takes the game and any notes still there off the host.
   The panel collects the notes first.
 
+## What friends get
+
+**Share playtest** has **Friends get: …** under it, which opens the options. They go with each
+upload and are kept with the link (`options` in `playtest-link.json`), so **Update the shared
+game** sends the same again until they change; the panel says when the link still has the old ones.
+
+- **Feedback notes** (on): the Feedback button and F1. Off, the link is only the game and what
+  goes with it.
+- **Let them tune** (on when the game has a tuning file with values): the saved values of
+  [game tuning](preview-runtime.md#game-tuning), with their labels and ranges, go into the script.
+  A friend moves them in a drawer, they reach the game through `__OHMYGAME_TUNING__.set` as the
+  editor's drafts do, and they stay in that browser only (`localStorage`). Each note sends the
+  ones that differ from the maker's, and they come back as the note's `tuning`, ids and plain
+  values only. Nothing a friend tunes reaches the project's file.
+- **Panels** (off, one by one): an [agent-built panel](preview-runtime.md#agent-built-game-panels)
+  that is ticked is uploaded beside the game, as the editor serves it, under
+  `__ohmygame_playtest__/panels/<id>.html`. It opens in the same drawer, in a frame with
+  `sandbox="allow-scripts allow-forms"`, and talks only to the game in that page: what it sends
+  reaches `__OHMYGAME_PANEL__.onMessage` and the `ohmygame:panel` event, and
+  `__OHMYGAME_PANEL_EMIT__` reaches it, as through the editor. A panel whose page calls
+  `sendToGame` is marked as one that lets friends change the game; the others only show things.
+- **Question for testers**: one line a friend reads when the game starts and above the note card.
+  Each note says it, and it comes back as `from.question`.
+
+What stays out: Quick Ask, picking, and anything that writes to the project.
+
 ## What a friend sees
 
-The game, with a small **Feedback** button in the top right corner and, once, a line that says so.
+The game, with a small **Feedback** button in the top right corner and, once, a line that says so
+(or the maker's question). With tuning or panels, a **Tune** or **Tools** button beside it opens the
+drawer.
 The button, or F1, freezes the game and opens the note card: draw on the picture with a pen, an
 arrow or a box, rewind the last seconds, write a line, give a name if they like (kept in that
 browser), and **Send**. On a touch screen Enter starts a new line, the card stays above the
 on-screen keyboard, and nothing focuses the text until it is tapped.
 
 A shared game tells nobody what its player does. There is no heartbeat, no stream and no error
-report: the only request the script makes is the note a player sends, to the link's own address
-(`POST /p/<id>/~notes`). The note carries what a note from the preview does (the frame, the same
+report: the only requests the script makes are the note a player sends, to the link's own address
+(`POST /p/<id>/~notes`), and a panel the player opens, from the same address. The note carries what a note from the preview does (the frame, the same
 with the drawing, the seconds before, the marks, the last 10 seconds of presses and the game's
 state when it defines `window.__OHMYGAME_STATE__`), plus the name and the game's last errors in
 that page. If sending fails, it tries once more and then says so.

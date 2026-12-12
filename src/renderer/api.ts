@@ -6,7 +6,7 @@ import type { PluginMediaKind, PluginMediaModelList, PluginSave3DModel } from ".
 export { MODELS_CHANGED_EVENT, notifyAgentModelsChanged } from "./model-settings-events.js";
 import type { GameTuningScalar, GameTuningState } from "../shared/game-tuning.js";
 import type { AgentPanel, PlaytestNote, PreviewSketchState } from "../shared/contracts.js";
-import type { PlaytestHostState, PlaytestLinkPull, PlaytestLinkState } from "../shared/playtest-link.js";
+import type { PlaytestHostState, PlaytestLinkOptions, PlaytestLinkPull, PlaytestLinkState } from "../shared/playtest-link.js";
 import { diagnosticsFileName } from "../shared/diagnostics.js";
 import { PROJECT_ARCHIVE_CONTENT_TYPE } from "../shared/project-archive.js";
 import type { CommunityCommentPage, CommunityGameStats, CommunityGamesQuery, CommunityProfile, CreateCommunityCommentResult, GameNameAvailability, PublishContents } from "../shared/publish-v1.js";
@@ -2134,9 +2134,9 @@ export async function fetchPlaytestNoteImage(projectId: string, note: Pick<Playt
 export function getPlaytestLink(projectId: string): Promise<PlaytestLinkState> {
   return request(`/projects/${projectId}/playtest-link`);
 }
-/** Builds the game and uploads it; the link stays the same from one upload to the next. */
-export function sharePlaytestLink(projectId: string): Promise<PlaytestLinkState> {
-  return request(`/projects/${projectId}/playtest-link`, { method: "POST" });
+/** Builds the game and uploads it with what friends get; the link stays the same from one upload to the next. */
+export function sharePlaytestLink(projectId: string, options?: PlaytestLinkOptions): Promise<PlaytestLinkState> {
+  return request(`/projects/${projectId}/playtest-link`, { method: "POST", body: JSON.stringify(options ? { options } : {}) });
 }
 export function endPlaytestLink(projectId: string): Promise<PlaytestLinkState> {
   return request(`/projects/${projectId}/playtest-link`, { method: "DELETE" });

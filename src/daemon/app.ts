@@ -8,7 +8,8 @@ import type { BrowserDriver } from "../shared/browser-use.js";
 import { CodexImageProvider } from "./agent-runtimes/codex-image-provider.js";
 import { inspectPreviewConfiguration } from "./preview-configuration.js";
 import { CheckpointConflictError, CheckpointStore } from "./checkpoints.js";
-import { GameTuning, GameTuningError } from "./game-tuning.js";
+import { GameTuning, GameTuningError, savedGameTuning } from "./game-tuning.js";
+import { playtestLinkOptions } from "../shared/playtest-link.js";
 import type { GameTuningScalar } from "../shared/game-tuning.js";
 import { ProjectWriteError, ProjectWrites } from "./project-writes.js";
 import { registerCheckpointRoutes } from "./checkpoint-routes.js";
@@ -699,7 +700,7 @@ export function createApp(options: AppOptions = {}) {
   const playtestNotes = new PlaytestNotes();
   const agentPanels = new AgentPanels();
   const playtestHost = new PlaytestHostSettings(dataDirectory, options.playtestFetch);
-  const playtestLinks = new PlaytestLinks(playtestHost, options.playtestFetch);
+  const playtestLinks = new PlaytestLinks(playtestHost, options.playtestFetch, { tuning: savedGameTuning, panels: agentPanels });
   const lowMemory = options.lowMemoryMode === true;
   const previews = new PreviewManager(events, {
     ...(lowMemory ? {
@@ -5315,13 +5316,13 @@ export function createApp(options: AppOptions = {}) {
     const project = projects.get(request.params.projectId);
     if (!project) return reply.code(404).send({ error: "Project not found" });
     try {
-      return { host: playtestHost.get(), link: await playtestLinks.get(project) };
+      return { host: playtestHost.get(), ...await playtestLinks.state(project) };
     } catch (error) {
       return linkError(reply, error);
     }
   });
   // Builds the game as Export web build does and uploads it; the link stays the same from one upload to the next.
-  app.post<{ Params: { projectId: string } }>("/projects/:projectId/playtest-link", async (request, reply) => {
+  app.post<{ Params: { projectId: string }; Body: { options?: unknown } | undefined }>("/projects/:projectId/playtest-link", { bodyLimit: 16 * 1024 }, async (request, reply) => {
     const project = projects.get(request.params.projectId);
     if (!project) return reply.code(404).send({ error: "Project not found" });
     if (!playtestHost.get().configured) return reply.code(409).send({ error: "Set up a playtest host first." });
@@ -5338,7 +5339,9 @@ export function createApp(options: AppOptions = {}) {
         // Only making the build excludes other builds; the upload works from its own copy.
         building.delete(project.id);
       }
-      return { host: playtestHost.get(), link: await playtestLinks.share(project, folder) };
+      const chosen = request.body && typeof request.body === "object" && request.body.options !== undefined ? playtestLinkOptions(request.body.options) : undefined;
+      await playtestLinks.share(project, folder, new Date(), chosen);
+      return { host: playtestHost.get(), ...await playtestLinks.state(project) };
     } catch (error) {
       return linkError(reply, error);
     } finally {

@@ -71,6 +71,12 @@ async function readGameTuning(project: Project): Promise<Read> {
   return { values: [] };
 }
 
+/** The values saved in the project's tuning file, or none while it can't be used. */
+export async function savedGameTuning(project: Project): Promise<GameTuningItem[]> {
+  const read = await readGameTuning(project);
+  return read.error ? [] : read.values;
+}
+
 function clamped(item: GameTuningItem, value: GameTuningScalar): GameTuningScalar | undefined {
   if (typeof item.value !== typeof value) return undefined;
   return "min" in item ? Math.min(item.max, Math.max(item.min, value as number)) : value;

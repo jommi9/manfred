@@ -1,15 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { PlaytestNote, ProjectState } from "../shared/contracts.js";
+import type { AgentPanel, PlaytestNote, ProjectState } from "../shared/contracts.js";
+import type { GameTuningItem, GameTuningScalar } from "../shared/game-tuning.js";
 import {
   PLAYTEST_LINK_FILE,
   PLAYTEST_LINK_NOTES,
+  PLAYTEST_LINK_PANELS,
   PLAYTEST_LINK_SCRIPT,
+  playtestLinkOptions,
   playtestName,
+  playtestQuestion,
   type PlaytestHostState,
   type PlaytestLink,
+  type PlaytestLinkOptions,
   type PlaytestLinkPull,
+  type PlaytestLinkState,
+  type PlaytestShareable,
 } from "../shared/playtest-link.js";
 import { previewDiagnostic, type PreviewDiagnostic } from "../shared/preview-diagnostics.js";
 import { PROJECT_LOCAL_DIRECTORY } from "../shared/project-layout.js";
@@ -143,12 +150,20 @@ function readRecord(value: unknown): LinkRecord | undefined {
     || typeof record.url !== "string" || typeof record.createdAt !== "string" || typeof record.sharedAt !== "string" || typeof record.build !== "string") return undefined;
   return {
     ...(record as LinkRecord),
+    ...(record.options ? { options: playtestLinkOptions(record.options) } : {}),
     received: typeof record.received === "number" && record.received >= 0 ? record.received : 0,
     imported: Array.isArray(record.imported) ? record.imported.filter((id): id is string => typeof id === "string").slice(-MAX_REMEMBERED) : [],
   };
 }
 
-const publicLink = ({ url, createdAt, sharedAt, build, received, checkedAt }: LinkRecord): PlaytestLink => ({ url, createdAt, sharedAt, build, received, ...(checkedAt ? { checkedAt } : {}) });
+const publicLink = ({ url, createdAt, sharedAt, build, received, checkedAt, options }: LinkRecord): PlaytestLink => ({ url, createdAt, sharedAt, build, received, ...(checkedAt ? { checkedAt } : {}), ...(options ? { options } : {}) });
+
+/** Tuning values a friend changed, as their note says them: ids and plain values only. */
+function friendTuning(value: unknown): Record<string, GameTuningScalar> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value).filter(([id, item]) => /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(id) && (typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)))).slice(0, 100);
+  return entries.length ? Object.fromEntries(entries) as Record<string, GameTuningScalar> : undefined;
+}
 
 function buildId(date: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -171,15 +186,47 @@ export function withPlaytestScript(html: string, linkId: string): string {
   return /<head(?:\s[^>]*)?>/i.test(html) ? html.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}${script}`) : `${script}${html}`;
 }
 
-/** The script a shared game runs: the preview's bridge with no editor behind it. */
-export function playtestLinkScript(linkId: string, build?: string): string {
-  return previewBridgeScript(0, undefined, { notes: `/p/${linkId}/${PLAYTEST_LINK_NOTES}`, ...(build ? { build } : {}) });
+/** What goes along with a shared game, beside the note card. */
+export interface PlaytestLinkExtras {
+  /** False leaves out the Feedback button and F1. */
+  feedback?: boolean;
+  question?: string;
+  /** The saved values friends may change in their browser. */
+  tuning?: GameTuningItem[];
+  /** Panels uploaded beside the game, under PLAYTEST_LINK_PANELS. */
+  panels?: { id: string; title: string }[];
 }
+
+/** The script a shared game runs: the preview's bridge with no editor behind it. */
+export function playtestLinkScript(linkId: string, build?: string, extras: PlaytestLinkExtras = {}): string {
+  const root = `/p/${linkId}/`;
+  return previewBridgeScript(0, undefined, {
+    notes: `${root}${PLAYTEST_LINK_NOTES}`,
+    root,
+    ...(build ? { build } : {}),
+    ...(extras.feedback === false ? { feedback: false } : {}),
+    ...(extras.question ? { question: extras.question } : {}),
+    ...(extras.tuning?.length ? { tuning: extras.tuning } : {}),
+    ...(extras.panels?.length ? { panels: extras.panels } : {}),
+  });
+}
+
+/** Where a project's tuning values and panels come from. */
+export interface PlaytestLinkSources {
+  tuning(project: Project): Promise<GameTuningItem[]>;
+  panels: {
+    list(project: Project): Promise<AgentPanel[]>;
+    readHtml(project: Project, panelId: string): Promise<{ panel: AgentPanel; html: string } | undefined>;
+  };
+}
+
+/** A panel that sends anything to the game can change it; one that only listens only shows things. */
+const changesGame = (html: string) => /\bsendToGame\b/.test(html);
 
 export class PlaytestLinks {
   readonly #busy = new Set<string>();
 
-  constructor(private readonly host: PlaytestHostSettings, private readonly fetcher: typeof fetch = globalThis.fetch) {}
+  constructor(private readonly host: PlaytestHostSettings, private readonly fetcher: typeof fetch = globalThis.fetch, private readonly sources?: PlaytestLinkSources) {}
 
   async #file(project: Project): Promise<string> {
     if (!(await realFolders(project.workspacePath, PROJECT_LOCAL_DIRECTORY))) throw new PlaytestLinkError("The project's local folder must be a folder in the project, not a link.");
@@ -226,11 +273,30 @@ export class PlaytestLinks {
     return record ? publicLink(record) : undefined;
   }
 
+  /** What the project has that could go along with its game. */
+  async shareable(project: Project): Promise<PlaytestShareable> {
+    if (!this.sources) return { tuning: 0, panels: [] };
+    const [tuning, listed] = await Promise.all([this.sources.tuning(project).catch(() => []), this.sources.panels.list(project).catch(() => [])]);
+    const panels = await Promise.all(listed.map(async (panel) => {
+      const read = await this.sources!.panels.readHtml(project, panel.id).catch(() => undefined);
+      return { id: panel.id, title: panel.title, ...(panel.description ? { description: panel.description } : {}), changesGame: read ? changesGame(read.html) : true };
+    }));
+    return { tuning: tuning.length, panels };
+  }
+
+  /** The link, what can go along with the game, and the options the next upload starts from. */
+  async state(project: Project): Promise<Omit<PlaytestLinkState, "host">> {
+    const [link, shareable] = await Promise.all([this.get(project), this.shareable(project)]);
+    // Tuning goes along by default when the game has values to tune.
+    const options = link?.options ?? playtestLinkOptions({}, { notes: true, tuning: shareable.tuning > 0, panels: [] });
+    return { ...(link ? { link } : {}), options, shareable };
+  }
+
   /**
    * Uploads the game built in `folder` and points the project's link at it. The link stays the
    * same from one upload to the next, like a published game's, unless the host has changed.
    */
-  share(project: Project, folder: string, now = new Date()): Promise<PlaytestLink> {
+  share(project: Project, folder: string, now = new Date(), chosen?: PlaytestLinkOptions): Promise<PlaytestLink> {
     return this.#alone(project, async () => {
       const host = this.#credentials();
       const before = await this.#read(project);
@@ -240,6 +306,14 @@ export class PlaytestLinks {
       if (!files.includes("index.html")) throw new PlaytestLinkError("The game's build has no index.html to share.");
       if (files.length > MAX_FILES) throw new PlaytestLinkError(`The game's build has more than ${MAX_FILES} files.`);
       const build = buildId(now);
+      const options = playtestLinkOptions(chosen ?? reuse?.options ?? {});
+      const tuning = options.tuning && this.sources ? await this.sources.tuning(project) : [];
+      const panels: { id: string; title: string; html: string }[] = [];
+      for (const id of options.panels) {
+        const read = this.sources ? await this.sources.panels.readHtml(project, id) : undefined;
+        if (!read) throw new PlaytestLinkError(`The panel "${id}" is gone. Choose the panels again.`);
+        panels.push({ id, title: read.panel.title, html: read.html });
+      }
       const upload = async (file: string, data: Buffer) => {
         const response = await hostRequest(this.fetcher, host, "PUT", `/admin/links/${id}/builds/${build}/files/${file.split("/").map(encodeURIComponent).join("/")}`, data, 10 * 60_000);
         if (!response.ok) throw await hostError(response, `The playtest host didn't take ${file}`);
@@ -251,7 +325,14 @@ export class PlaytestLinks {
         await upload(file, /\.html?$/i.test(file) ? Buffer.from(withPlaytestScript(data.toString("utf8"), id)) : data);
       });
       // The script names its upload, so a note says which version of the game it is about.
-      await upload(PLAYTEST_LINK_SCRIPT, Buffer.from(playtestLinkScript(id, build)));
+      // Panels sit beside the game and run in a frame of their own, talking only to the game's page.
+      for (const panel of panels) await upload(`${PLAYTEST_LINK_PANELS}/${panel.id}.html`, Buffer.from(panel.html));
+      await upload(PLAYTEST_LINK_SCRIPT, Buffer.from(playtestLinkScript(id, build, {
+        feedback: options.notes,
+        ...(options.question ? { question: options.question } : {}),
+        tuning,
+        panels: panels.map(({ id: panelId, title }) => ({ id: panelId, title })),
+      })));
       // The link changes over to this upload only now, when all of it is there.
       const response = await hostRequest(this.fetcher, host, "PUT", `/admin/links/${id}`, JSON.stringify({ title: project.name, build }));
       if (!response.ok) throw await hostError(response, "The playtest host didn't make the link");
@@ -267,6 +348,7 @@ export class PlaytestLinks {
         received: reuse?.received ?? 0,
         ...(reuse?.checkedAt ? { checkedAt: reuse.checkedAt } : {}),
         imported: reuse?.imported ?? [],
+        options,
       };
       await this.#write(project, record);
       return publicLink(record);
@@ -321,13 +403,16 @@ export class PlaytestLinks {
         const report = sent ? playtestNoteReport(sent, typeof sent.path === "string" ? inLink(sent.path) || "/" : sent.path) : undefined;
         if (report) {
           const received = Number.isFinite(arrived) && arrived > 0 && arrived <= now.getTime() + 60_000 ? new Date(arrived) : now;
-          const sender = sent?.from && typeof sent.from === "object" ? sent.from as { name?: unknown; build?: unknown } : {};
+          const sender = sent?.from && typeof sent.from === "object" ? sent.from as { name?: unknown; build?: unknown; question?: unknown } : {};
           const name = playtestName(sender.name);
-          const from: NonNullable<PlaytestNote["from"]> = { ...(name ? { name } : {}), ...(typeof sender.build === "string" && /^[a-z0-9-]{1,40}$/.test(sender.build) ? { build: sender.build } : {}) };
+          const question = playtestQuestion(sender.question);
+          const from: NonNullable<PlaytestNote["from"]> = { ...(name ? { name } : {}), ...(typeof sender.build === "string" && /^[a-z0-9-]{1,40}$/.test(sender.build) ? { build: sender.build } : {}), ...(question ? { question } : {}) };
+          // The values the friend moved in their own browser, if the link let them.
+          const tuning = friendTuning(sent?.tuning);
           const diagnostics = (Array.isArray(sent?.diagnostics) ? sent.diagnostics : []).slice(0, 10).map(previewDiagnostic).filter((entry): entry is PreviewDiagnostic => !!entry)
             .map((entry) => ({ ...entry, message: inLink(entry.message) }));
           try {
-            await notes.save(project, report, { diagnostics, fromPage: false, now: Number.isNaN(received.getTime()) ? now : received, from });
+            await notes.save(project, report, { diagnostics, ...(tuning ? { tuning } : {}), fromPage: false, now: Number.isNaN(received.getTime()) ? now : received, from });
           } catch (error) {
             // The project has no room: the rest stay on the host until some notes are dealt with.
             if (error instanceof PlaytestNoteError) break;

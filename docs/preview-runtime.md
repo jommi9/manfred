@@ -383,8 +383,9 @@ plus optional local CSS/JS files).
   `ohmygame:panel` event), and the game pushes telemetry back via
   `window.__OHMYGAME_PANEL_EMIT__(panelId, payload)` (published as
   `preview.panelMessage` and delivered to `window.manfredPanel.onGameMessage`).
-- AI playtest pages and friend playtest links never send or receive panel
-  messages.
+- AI playtest pages never send or receive panel messages. A friend's playtest
+  link carries only the panels chosen when it was shared, and they talk to the
+  game in that page alone; see [playtest links](playtest-links.md#what-friends-get).
 
 ## Native plugin preview
 

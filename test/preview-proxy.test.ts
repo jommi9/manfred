@@ -257,7 +257,7 @@ describe("preview content isolation", () => {
     const script = await (await fetch(bridge)).text();
     expect(script).toContain("if (state.sketch === 'note') setSketching('drawing', false, false);");
     expect(script).toContain("window.requestAnimationFrame = function (callback) {");
-    expect(script).toContain("if (event.code !== 'F1') return;");
+    expect(script).toContain("if (event.code !== 'F1' || (friend && friend.feedback === false)) return;");
     expect(script).toContain("if (revision !== undefined && revision !== state.reload) reloadKeepingPlace();");
     expect(script).toContain("hot.on('vite:beforeFullReload', keepPlace);");
     expect(script).toContain("if (sketch || frozen || document.hidden || now < rewindDue || context.source === 'playtest') return;");

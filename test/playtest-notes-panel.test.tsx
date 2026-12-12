@@ -25,4 +25,9 @@ describe("what the agent reads when notes are sent", () => {
     expect(prompt).toContain("3. [from a playtester] ");
     expect(playtestNotesPrompt([friend], 1)).toContain("Playtest note that people I shared the game with left while playing it.");
   });
+
+  it("says which question a friend answered and which tuning values they had changed", () => {
+    const friend = note({ from: { question: "Is the second gap too wide?" }, tuning: { speed: 3.5, fog: false } });
+    expect(playtestNotesPrompt([friend], 1)).toContain('1. [from a playtester, answering my question "Is the second gap too wide?"] "Jump feels floaty" on /, 12.3 s in, with tuning values changed (speed = 3.5, fog = false). File:');
+  });
 });

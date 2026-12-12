@@ -119,7 +119,8 @@ describe("a playtest link", () => {
     const script = /<head><script src="(\/p\/[a-f0-9]{32}\/__ohmygame_playtest__\.js)"><\/script><title>/.exec(html)?.[1];
     expect(script).toBeTruthy();
     const bridge = await (await remote.call(`${HOST}${script}`)).text();
-    expect(bridge).toContain(`const friend = {"notes":"${new URL(link.url).pathname}~notes","build":"20261207-153000"}`);
+    const inside = new URL(link.url).pathname;
+    expect(bridge).toContain(`const friend = {"notes":"${inside}~notes","root":"${inside}","build":"20261207-153000"};`);
     expect((await remote.call(`${link.url}assets/hero%20sprite.png`)).headers.get("content-type")).toBe("image/png");
     expect((await remote.call(link.url.slice(0, -1))).status).toBe(302);
     expect((await remote.call(`${link.url}assets/missing.png`)).status).toBe(404);
@@ -139,6 +140,47 @@ describe("a playtest link", () => {
     expect(await (await remote.call(second.url)).text()).toContain("second");
     expect((await remote.call(`${second.url}assets/hero%20sprite.png`)).status).toBe(404);
     expect([...remote.objects.keys()].some((key) => key.includes("/b/20261207-153000/"))).toBe(false);
+  });
+
+  it("sends along what was chosen: tuning, panels and a question, and keeps the choice", async () => {
+    const { remote, settings, project } = await setup();
+    const tuning = [{ id: "speed", label: "Speed", value: 2, min: 0, max: 5 }];
+    const panel = (id: string, title: string) => ({ id, title, entry: "index.html", updatedAt: "2026-12-12T00:00:00.000Z" });
+    const html: Record<string, string> = {
+      boost: "<html><head></head><body><button onclick=\"manfredPanel.sendToGame({boost:1})\">Boost</button></body></html>",
+      hud: "<html><head></head><body>Hitboxes</body></html>",
+    };
+    const links = new PlaytestLinks(settings, remote.fetcher, {
+      tuning: async () => tuning,
+      panels: {
+        list: async () => [panel("boost", "Boost"), panel("hud", "Hitbox viewer")],
+        readHtml: async (_project, id) => html[id] ? { panel: panel(id, id === "hud" ? "Hitbox viewer" : "Boost"), html: html[id] } : undefined,
+      },
+    });
+    // A first share starts with tuning on, since the game has values to tune.
+    expect(await links.state(project)).toEqual({
+      options: { notes: true, tuning: true, panels: [] },
+      shareable: { tuning: 1, panels: [{ id: "boost", title: "Boost", changesGame: true }, { id: "hud", title: "Hitbox viewer", changesGame: false }] },
+    });
+    const link = await links.share(project, await game(), new Date(2026, 11, 7, 15, 30, 0), { notes: false, tuning: true, panels: ["hud"], question: "  Is the\nsecond gap  too wide? " });
+    expect(link.options).toEqual({ notes: false, tuning: true, panels: ["hud"], question: "Is the second gap too wide?" });
+    const bridge = await (await remote.call(`${link.url}__ohmygame_playtest__.js`)).text();
+    expect(bridge).toContain(`"feedback":false,"question":"Is the second gap too wide?","tuning":${JSON.stringify(tuning)},"panels":[{"id":"hud","title":"Hitbox viewer"}]`);
+    expect(await (await remote.call(`${link.url}__ohmygame_playtest__/panels/hud.html`)).text()).toContain("Hitboxes");
+    expect((await remote.call(`${link.url}__ohmygame_playtest__/panels/boost.html`)).status).toBe(404);
+    // Uploading again keeps the choice.
+    expect((await links.share(project, await game())).options).toEqual(link.options);
+    await expect(links.share(project, await game(), undefined, { notes: true, tuning: false, panels: ["gone"] })).rejects.toThrow('"gone" is gone');
+  });
+
+  it("brings back the values a friend tuned and the question they answered", async () => {
+    const { remote, project, links, notes } = await setup();
+    const link = await links.share(project, await game());
+    await post(remote, link.url, note({ tuning: { speed: 3.5, fog: false, "bad id": 1, worse: "x" }, from: { name: "Maija", question: "Too hard?\u2028" } }));
+    await links.pull(project, notes);
+    const [kept] = await notes.list(project);
+    expect(kept.tuning).toEqual({ speed: 3.5, fog: false });
+    expect(kept.from).toEqual({ name: "Maija", question: "Too hard?" });
   });
 
   it("refuses a build without a page to open", async () => {

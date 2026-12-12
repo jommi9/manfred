@@ -572,10 +572,10 @@ export interface PlaytestNote {
   images: { frame: string; sketch?: string; leadup?: string };
   /**
    * Set on a note a friend left through the project's playtest link, and absent on the
-   * person's own: the name they gave, if any, and the upload of the game they played.
-   * Its words are someone else's.
+   * person's own: the name they gave, if any, the upload of the game they played, and the
+   * question the link asked them. Its words are someone else's.
    */
-  from?: { name?: string; build?: string };
+  from?: { name?: string; build?: string; question?: string };
 }
 
 /**

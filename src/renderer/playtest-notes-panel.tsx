@@ -31,8 +31,9 @@ export function playtestNotesPrompt(notes: readonly PlaytestNote[], pictures: nu
     const marks = note.shapes.length ? `, ${note.shapes.length} mark${note.shapes.length === 1 ? "" : "s"}` : "";
     const rewound = note.frameTime ? `, rewound to ${Math.abs(note.frameTime).toFixed(1)} s before I paused` : "";
     const errors = note.diagnostics?.length ? `, ${note.diagnostics.length} error${note.diagnostics.length === 1 ? "" : "s"} at the time` : "";
-    const who = note.from ? `[from a playtester${note.from.name ? ` who gave the name ${JSON.stringify(note.from.name)}` : ""}${note.from.build ? `, on the build shared as ${note.from.build}` : ""}] ` : "";
-    return `${index + 1}. ${who}${text} on ${note.path}, ${note.pageTime.toFixed(1)} s in${rewound}${marks}${errors}. File: ${PLAYTEST_NOTES_DIRECTORY}/${note.id}/note.json`;
+    const who = note.from ? `[from a playtester${note.from.name ? ` who gave the name ${JSON.stringify(note.from.name)}` : ""}${note.from.build ? `, on the build shared as ${note.from.build}` : ""}${note.from.question ? `, answering my question ${JSON.stringify(note.from.question)}` : ""}] ` : "";
+    const tuned = note.tuning && Object.keys(note.tuning).length ? `, with tuning values changed (${Object.entries(note.tuning).map(([id, value]) => `${id} = ${value}`).join(", ")})` : "";
+    return `${index + 1}. ${who}${text} on ${note.path}, ${note.pageTime.toFixed(1)} s in${rewound}${marks}${errors}${tuned}. File: ${PLAYTEST_NOTES_DIRECTORY}/${note.id}/note.json`;
   });
   const friends = notes.filter((note) => note.from).length;
   const many = notes.length === 1 ? "" : "s";
@@ -150,9 +151,10 @@ export function PlaytestNotesPanel({ projectId, revision, onSend, onPlay, onAskA
       <div className="playtest-notes-list">
         {shown.map((note) => <article className="playtest-note" key={note.id}>
           {thumbnails[note.id] ? <img className="playtest-note-picture" src={thumbnails[note.id]} alt="" /> : <div className="playtest-note-picture" />}
+          {note.from?.question ? <small className="playtest-note-meta">{t("playtestNotes.answering", { question: note.from.question })}</small> : null}
           <p className={note.text ? "playtest-note-text" : "playtest-note-text is-empty"}>{note.text || t("playtestNotes.drawingOnly")}</p>
           <small className="playtest-note-meta">
-            {[...(note.from ? [note.from.name ? t("playtestNotes.from", { name: note.from.name }) : t("playtestNotes.fromFriend")] : []), editedAgo(note.createdAt), note.path, ...(note.frameTime ? [t("playtestNotes.rewound", { seconds: Math.abs(note.frameTime).toFixed(1) })] : []), ...(note.diagnostics?.length ? [t("playtestNotes.errors", { count: note.diagnostics.length })] : [])].join(" · ")}
+            {[...(note.from ? [note.from.name ? t("playtestNotes.from", { name: note.from.name }) : t("playtestNotes.fromFriend")] : []), editedAgo(note.createdAt), note.path, ...(note.frameTime ? [t("playtestNotes.rewound", { seconds: Math.abs(note.frameTime).toFixed(1) })] : []), ...(note.diagnostics?.length ? [t("playtestNotes.errors", { count: note.diagnostics.length })] : []), ...(note.from && note.tuning && Object.keys(note.tuning).length ? [t("playtestNotes.tuned", { count: Object.keys(note.tuning).length })] : [])].join(" · ")}
           </small>
           <div className="playtest-note-actions">
             <Button size="sm" disabled={busy} icon={<MessageSquarePlus size="sm" />} onClick={() => void send([note])}>{t("playtestNotes.send")}</Button>

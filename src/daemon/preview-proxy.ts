@@ -1,6 +1,7 @@
-import type { GameTuningScalar } from "../shared/game-tuning.js";
+import type { GameTuningItem, GameTuningScalar } from "../shared/game-tuning.js";
 import type { GamepadKeyMap } from "../shared/preview-input.js";
 import type { PreviewPick, PreviewSketchState } from "../shared/contracts.js";
+import { PLAYTEST_LINK_PANELS } from "../shared/playtest-link.js";
 import { MAX_PLAYTEST_NOTE_REPORT_BYTES, playtestNoteReport, type PlaytestNoteReport } from "./playtest-notes.js";
 import { AGENT_PANEL_ID } from "./agent-panels.js";
 import {
@@ -835,7 +836,18 @@ export function previewBridgeScript(
   documentId: number,
   context?: { client: string; source: PreviewPageSource },
   /** Set in a game shared by a playtest link: no editor is behind it, and notes go to the link's inbox. */
-  friend?: { notes: string; build?: string },
+  friend?: {
+    notes: string;
+    /** The link's own folder, which the panels that came with it sit in. */
+    root?: string;
+    build?: string;
+    /** False: no Feedback button and no F1, only the game and what came with it. */
+    feedback?: false;
+    question?: string;
+    /** The saved values the friend may change, in their browser only. */
+    tuning?: GameTuningItem[];
+    panels?: { id: string; title: string }[];
+  },
 ): string {
   return `
 (() => {
@@ -863,7 +875,7 @@ const friendSend = (message) => {
     else if (message.diagnostic) { friendErrors.push(message.diagnostic); if (friendErrors.length > 10) friendErrors.shift(); }
   }
   if (message.type !== 'sketch' || !message.sketch) return Promise.resolve();
-  const body = JSON.stringify({ ...message.sketch, path: path(), from: { name: friendName(), build: friend.build }, diagnostics: friendErrors.slice() });
+  const body = JSON.stringify({ ...message.sketch, path: path(), tuning: friendTuned(), from: { name: friendName(), build: friend.build, question: friend.question }, diagnostics: friendErrors.slice() });
   const post = () => fetch(new URL(friend.notes, location.href), { method: 'POST', headers: { 'content-type': 'application/json' }, body }).then((response) => {
     if (!response.ok) throw new Error(String(response.status));
   });
@@ -1014,9 +1026,11 @@ const NOTE_LABELS = /^zh/i.test(navigator.language || '') ? {
 if (friend) Object.assign(NOTE_LABELS, /^zh/i.test(navigator.language || '') ? {
   save: '发送', hint: '在画面上画一画，写一句话，然后发给作者。', saved: '发送中……', sent: '已发送，谢谢！', sendFailed: '没能发送，请检查网络后再试',
   name: '你的名字（可不填）', leave: '留言', rewindHint: '拖动滑块可以回到几秒前', invite: '想说点什么？随时点右上角的"留言"。',
+  tools: '工具', tune: '调参', close: '关闭', reset: '恢复作者的数值', asks: '作者想问：', answer: '点"留言"回答。',
 } : {
   save: 'Send', hint: 'Draw on the picture, write a line, and send it to the maker.', saved: 'Sending…', sent: 'Sent. Thank you!', sendFailed: "Couldn't send. Check your connection and try again.",
   name: 'Your name (optional)', leave: 'Feedback', rewindHint: 'Rewind goes back a few seconds.', invite: 'Something to say about the game? Tap Feedback at any time.',
+  tools: 'Tools', tune: 'Tune', close: 'Close', reset: "Back to the maker's values", asks: 'The maker asks: ', answer: 'Tap Feedback to answer.',
 });
 // Rewind: the last seconds of the game, a few frames a second, so a note can go back to the
 // moment it is about. Copied right after the game's own frame, like the freeze, and into a
@@ -1159,7 +1173,7 @@ const CARD_STYLE = ':host{all:initial;cursor:auto}.card{box-sizing:border-box;wi
   + 'button{all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.09);font:inherit;color:inherit}button:hover{background:rgba(255,255,255,.18)}'
   + 'button.on{background:' + SKETCH_COLOR + ';color:#fff}button.save{background:#fff;color:#111;font-weight:600}'
   + 'textarea{box-sizing:border-box;width:100%;resize:none;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(0,0,0,.35);color:inherit;font:inherit;padding:7px 9px;outline:none}textarea:focus{border-color:' + SKETCH_COLOR + '}'
-  + '.hint{margin-top:6px;font-size:11.5px;opacity:.65}'
+  + '.hint{margin-top:6px;font-size:11.5px;opacity:.65}.ask{margin-bottom:8px;font-weight:600}'
   + 'input.name{box-sizing:border-box;width:100%;margin-bottom:8px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(0,0,0,.35);color:inherit;font:inherit;padding:6px 9px;outline:none}input.name:focus{border-color:' + SKETCH_COLOR + '}'
   + (touchFriend ? '.card{font-size:16px}button{padding:8px 12px}.hint{display:none}textarea{min-height:0}' : '')
   + '.rewind span{opacity:.75}.rewind input{flex:1;accent-color:' + SKETCH_COLOR + '}.rewind .when{min-width:52px;text-align:right;font-variant-numeric:tabular-nums;opacity:1}';
@@ -1218,6 +1232,13 @@ const makeNoteCard = () => {
     name.value = friendName();
     name.addEventListener('input', () => { try { localStorage.setItem(FRIEND_NAME_KEY, name.value.trim().slice(0, 40)); } catch {} });
     card.insertBefore(name, text);
+    // The maker's question, so the note answers it.
+    if (friend.question) {
+      const ask = document.createElement('div');
+      ask.className = 'ask';
+      ask.textContent = friend.question;
+      card.insertBefore(ask, name);
+    }
     // The on-screen keyboard covers the bottom of the page: the card stays above it.
     const viewport = window.visualViewport;
     if (viewport) {
@@ -1736,35 +1757,57 @@ window.addEventListener('keydown', (event) => {
     setQuickAsk(!quickAsk);
     return;
   }
-  if (event.code !== 'F1') return;
+  if (event.code !== 'F1' || (friend && friend.feedback === false)) return;
   swallow(event);
   if (quickAsk) setQuickAsk(false);
   if (!sketch) setSketching('drawing', false, false);
 }, true);
-// A friend has no F1 on a phone: a small button in the corner opens the note instead.
+// A friend has no F1 on a phone: a small button in the corner opens the note instead, and
+// another opens what came with the link (the game's tuning values and the maker's panels).
 let friendHost;
+const FRIEND_BAR_STYLE = ':host{all:initial}.bar{display:flex;gap:6px;justify-content:flex-end}'
+  + 'button.pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(20,20,24,.72);color:#fff;font:600 13px/1 system-ui,-apple-system,sans-serif;border:1px solid rgba(255,255,255,.22);box-shadow:0 2px 10px rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;touch-action:manipulation}button.pill:hover,button.pill.on{background:rgba(20,20,24,.92)}'
+  + 'i{width:8px;height:8px;border-radius:50%;background:' + SKETCH_COLOR + '}'
+  + '.drawer{position:fixed;top:calc(56px + env(safe-area-inset-top, 0px));right:calc(10px + env(safe-area-inset-right, 0px));width:min(340px,calc(100vw - 20px));max-height:calc(100vh - 76px);display:flex;flex-direction:column;box-sizing:border-box;border-radius:12px;background:rgba(20,20,24,.94);color:#f4f4f5;font:13px/1.35 system-ui,-apple-system,sans-serif;border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 30px rgba(0,0,0,.45);overflow:hidden}.drawer[hidden],section[hidden]{display:none}'
+  + '.tabs{display:flex;gap:4px;padding:8px;border-bottom:1px solid rgba(255,255,255,.1);flex-wrap:wrap}.tabs button,.reset{all:unset;cursor:pointer;padding:4px 9px;border-radius:7px;background:rgba(255,255,255,.09)}.tabs button.on{background:#fff;color:#111;font-weight:600}.tabs .x{margin-left:auto}'
+  + 'section{overflow:auto;padding:4px 10px 12px;flex:1}section.frame{padding:0;height:min(60vh,520px);flex:none}iframe{border:0;width:100%;height:100%;display:block;background:#fff}'
+  + '.tune{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}.tune.moved span::after{content:" •";color:' + SKETCH_COLOR + '}output{font-variant-numeric:tabular-nums;opacity:.8}input[type=range]{width:100%;margin:4px 0 0;accent-color:' + SKETCH_COLOR + '}input[type=checkbox]{accent-color:' + SKETCH_COLOR + '}.reset{display:inline-block;margin-top:14px}';
 const friendButton = () => {
   const host = friendHost = document.createElement('div');
   host.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top, 0px));right:calc(10px + env(safe-area-inset-right, 0px));z-index:2147483644';
   const root = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
-  style.textContent = ':host{all:initial}button{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(20,20,24,.72);color:#fff;font:600 13px/1 system-ui,-apple-system,sans-serif;border:1px solid rgba(255,255,255,.22);box-shadow:0 2px 10px rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;touch-action:manipulation}button:hover{background:rgba(20,20,24,.92)}i{width:8px;height:8px;border-radius:50%;background:' + SKETCH_COLOR + '}';
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.append(document.createElement('i'), NOTE_LABELS.leave);
-  button.addEventListener('click', () => { if (!sketch) setSketching('drawing', false, false); });
-  // A press on the button is not a press in the game.
-  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'keydown', 'keyup']) host.addEventListener(type, (event) => event.stopPropagation());
-  root.append(style, button);
+  style.textContent = FRIEND_BAR_STYLE;
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const pill = (label, dot, action) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pill';
+    if (dot) button.append(document.createElement('i'));
+    button.append(label);
+    button.addEventListener('click', action);
+    bar.append(button);
+    return button;
+  };
+  root.append(style, bar);
+  if (friend.tuning || friend.panels) {
+    const drawer = makeFriendDrawer();
+    const toggle = pill(friend.panels ? NOTE_LABELS.tools : NOTE_LABELS.tune, false, () => drawer.show(drawer.element.hidden));
+    drawer.onToggle = (open) => toggle.classList.toggle('on', open);
+    root.append(drawer.element);
+  }
+  if (friend.feedback !== false) pill(NOTE_LABELS.leave, true, () => { if (!sketch) setSketching('drawing', false, false); });
+  // A press on the bar or the drawer is not a press in the game.
+  for (const type of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'touchmove', 'wheel', 'click', 'keydown', 'keyup']) host.addEventListener(type, (event) => event.stopPropagation());
   const mount = () => { if (!host.isConnected) document.documentElement.append(host); };
   mount();
   // A game that rebuilds the page takes the button with it.
   setInterval(mount, 2000);
-  setTimeout(() => noteToast(NOTE_LABELS.invite, 4500), 1500);
+  const asked = friend.question ? NOTE_LABELS.asks + friend.question : '';
+  if (friend.feedback !== false) setTimeout(() => noteToast(asked ? asked + ' ' + NOTE_LABELS.answer : NOTE_LABELS.invite, asked ? 7000 : 4500), 1500);
+  else if (asked) setTimeout(() => noteToast(asked, 7000), 1500);
 };
-if (friend) {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', friendButton, { once: true }); else friendButton();
-}
 // The game's own setter, which may appear long after the page loads or be
 // replaced when the game restarts itself. Only ids and values reach it.
 const tuningWanted = new Map();
@@ -1867,16 +1910,164 @@ const connectReload = () => {
     if (state.sketch === 'note') setSketching('drawing', false, false);
     else if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
     if (typeof state.quickAsk === 'boolean') setQuickAsk(state.quickAsk);
-    if (state.panel && typeof state.panel.id === 'string') {
-      try { window.__OHMYGAME_PANEL__?.onMessage?.(state.panel.id, state.panel.payload); } catch {}
-      try { window.dispatchEvent(new CustomEvent('ohmygame:panel', { detail: { panelId: state.panel.id, payload: state.panel.payload } })); } catch {}
-    }
+    if (state.panel && typeof state.panel.id === 'string') deliverPanel(state.panel.id, state.panel.payload);
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);
     if (state.restore !== undefined) restoreGame(state.restore);
   };
 };
 connectReload();
+// A friend's tuning: the values they move last in their browser, reach the game like the
+// editor's drafts, and go with every note they send. Nothing is saved anywhere else.
+const FRIEND_TUNING_KEY = 'ohmygame:playtest-tuning:' + (friend && friend.root || '');
+const friendTuning = new Map();
+const friendTuned = () => friendTuning.size ? Object.fromEntries(friendTuning) : undefined;
+const applyFriendTuning = () => {
+  try { localStorage.setItem(FRIEND_TUNING_KEY, JSON.stringify(Object.fromEntries(friendTuning))); } catch {}
+  wantTuning(Object.fromEntries((friend.tuning || []).map((item) => [item.id, friendTuning.has(item.id) ? friendTuning.get(item.id) : item.value])));
+};
+if (friend && friend.tuning) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FRIEND_TUNING_KEY) || '{}');
+    for (const item of friend.tuning) {
+      const value = saved[item.id];
+      if (typeof value !== typeof item.value || value === item.value) continue;
+      friendTuning.set(item.id, typeof value === 'number' ? Math.min(item.max, Math.max(item.min, value)) : value);
+    }
+  } catch {}
+  if (friendTuning.size) applyFriendTuning();
+}
+// The maker's panels run in frames of their own, with no access to the page, and talk only to
+// the game in it: what a panel sends reaches the game as the editor's relay would deliver it.
+const panelFrames = new Map();
+const deliverPanel = (panelId, payload) => {
+  try { window.__OHMYGAME_PANEL__?.onMessage?.(panelId, payload); } catch {}
+  try { window.dispatchEvent(new CustomEvent('ohmygame:panel', { detail: { panelId, payload } })); } catch {}
+};
+const plainPayload = (payload) => {
+  const json = JSON.stringify(payload ?? null);
+  return json && json.length <= 32_000 ? JSON.parse(json) : undefined;
+};
+const decimals = (step) => Math.min(6, Math.max(0, -Math.floor(Math.log10(step))));
+const makeFriendDrawer = () => {
+  const element = document.createElement('div');
+  element.className = 'drawer';
+  element.hidden = true;
+  const tabs = document.createElement('div');
+  tabs.className = 'tabs';
+  element.append(tabs);
+  const views = [];
+  const drawer = { element, onToggle: () => {}, show: (open) => {} };
+  const select = (view) => {
+    for (const other of views) { other.tab.className = other === view ? 'on' : ''; other.section.hidden = other !== view; }
+    view.open?.();
+  };
+  const addView = (label, section, open) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.textContent = label;
+    const view = { tab, section, open };
+    tab.addEventListener('click', () => select(view));
+    tabs.append(tab);
+    element.append(section);
+    views.push(view);
+  };
+  if (friend.tuning) {
+    const section = document.createElement('section');
+    const rows = [];
+    for (const item of friend.tuning) {
+      const label = document.createElement('label');
+      label.className = 'tune';
+      const name = document.createElement('span');
+      name.textContent = item.label;
+      label.append(name);
+      const current = () => friendTuning.has(item.id) ? friendTuning.get(item.id) : item.value;
+      const change = (value) => {
+        if (value === item.value) friendTuning.delete(item.id); else friendTuning.set(item.id, value);
+        applyFriendTuning();
+        update();
+      };
+      let update;
+      if (typeof item.value === 'boolean') {
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.addEventListener('change', () => change(box.checked));
+        label.append(box);
+        section.append(label);
+        update = () => { box.checked = current(); label.classList.toggle('moved', friendTuning.has(item.id)); };
+      } else {
+        const step = item.step || (item.max - item.min) / 100;
+        const output = document.createElement('output');
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = String(item.min);
+        slider.max = String(item.max);
+        slider.step = String(step);
+        slider.setAttribute('aria-label', item.label);
+        slider.addEventListener('input', () => change(Number(Number(slider.value).toFixed(decimals(step)))));
+        label.append(output);
+        section.append(label, slider);
+        update = () => { slider.value = String(current()); output.textContent = String(current()); label.classList.toggle('moved', friendTuning.has(item.id)); };
+      }
+      update();
+      rows.push(() => update());
+    }
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'reset';
+    reset.textContent = NOTE_LABELS.reset;
+    reset.addEventListener('click', () => { friendTuning.clear(); applyFriendTuning(); for (const row of rows) row(); });
+    section.append(reset);
+    addView(NOTE_LABELS.tune, section);
+  }
+  for (const panel of friend.panels || []) {
+    const section = document.createElement('section');
+    section.className = 'frame';
+    // The frame loads when the panel is first opened, and stays so it hears the game.
+    addView(panel.title, section, () => {
+      if (panelFrames.has(panel.id)) return;
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+      frame.title = panel.title;
+      frame.src = new URL(${JSON.stringify(PLAYTEST_LINK_PANELS)} + '/' + panel.id + '.html', new URL(friend.root || './', location.href)).href;
+      panelFrames.set(panel.id, frame);
+      section.append(frame);
+    });
+  }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'x';
+  close.textContent = '\u00d7';
+  close.setAttribute('aria-label', NOTE_LABELS.close);
+  close.addEventListener('click', () => drawer.show(false));
+  tabs.append(close);
+  drawer.show = (open) => {
+    element.hidden = !open;
+    if (open && !views.some((view) => view.tab.className === 'on')) select(views[0]);
+    drawer.onToggle(open);
+  };
+  return drawer;
+};
+if (friend && friend.panels) {
+  // Our frames' messages stop here, before the game's own listeners.
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || data.type !== 'manfred:panel:to-game') return;
+    for (const [panelId, frame] of panelFrames) {
+      if (frame.contentWindow !== event.source || data.panelId !== panelId) continue;
+      event.stopImmediatePropagation();
+      try { const payload = plainPayload(data.payload); if (payload !== undefined) deliverPanel(panelId, payload); } catch {}
+    }
+  }, true);
+  window.__OHMYGAME_PANEL_EMIT__ = (panelId, payload) => {
+    const frame = panelFrames.get(panelId);
+    if (!frame || !frame.contentWindow) return;
+    try { const plain = plainPayload(payload); if (plain !== undefined) frame.contentWindow.postMessage({ type: 'manfred:panel:from-game', panelId, payload: plain }, '*'); } catch {}
+  };
+}
+if (friend && (friend.feedback !== false || friend.tuning || friend.panels)) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', friendButton, { once: true }); else friendButton();
+}
 if (!friend) {
   window.__OHMYGAME_PANEL_EMIT__ = (panelId, payload) => {
     if (typeof panelId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(panelId)) return;
