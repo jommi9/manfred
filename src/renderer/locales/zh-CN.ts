@@ -1624,6 +1624,7 @@ const zhCN: typeof en = {
     play: "试玩",
     openingGame: "正在打开游戏…",
     playInWindow: "在新窗口中试玩",
+    stopGame: "停止游戏",
     pickElement: "点选游戏里的元素",
     stopPicking: "退出点选",
     pickHint: "点游戏里的元素把它加入对话 · Esc 取消",

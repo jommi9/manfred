@@ -1643,6 +1643,7 @@ const en = {
     play: "Play",
     openingGame: "Opening game...",
     playInWindow: "Play in a new window",
+    stopGame: "Stop the game",
     pickElement: "Pick an element in the game",
     stopPicking: "Stop picking",
     pickHint: "Click an element in the game to add it to the chat · Esc to cancel",

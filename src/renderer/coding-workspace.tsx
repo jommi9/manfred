@@ -32,6 +32,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Stop,
   Sparkles,
   Palette,
   Smartphone,
@@ -498,6 +499,12 @@ export function CodingWorkspace({
     disabled={player.pending || (player.checking && !player.error) || canPlay}
     onClick={playGame}
   >{player.pending ? <Spinner size="sm" /> : <Play size="sm" />}</IconButton> : null;
+  // Stops the game's preview service, as Project settings › Preview › Stop preview does; the stopped preview offers Start.
+  const stopButton = supportsPreview && onStop && (preview?.status === "ready" || preview?.status === "starting") ? <IconButton
+    size="sm"
+    label={t("workspace.stopGame")}
+    onClick={() => { void player.close().catch(() => {}).then(onStop); }}
+  ><Stop size="sm" /></IconButton> : null;
   // Recording starts from the game's ··· menu; only one under way shows beside Play.
   const recording = useGameRecording(supportsPreview ? project?.id : undefined);
   const recordItem = recordMenuItem(recording, player.open || preview?.status === "ready");
@@ -550,6 +557,7 @@ export function CodingWorkspace({
           onViewportChange={setViewport}
         />
         {panels ? null : recordButton}
+        {panels ? null : stopButton}
         {panels ? null : playButton}
       </> : undefined,
       body: <>
@@ -627,7 +635,7 @@ export function CodingWorkspace({
       {supportsPreview && logsOpen && view === logsView ? <PreviewLogs project={project} onClose={() => setLogsOpen(false)} /> : null}
     </section>
   );
-  const topPlay = panels?.play && playButton ? createPortal(<>{recordButton}{playButton}</>, panels.play) : null;
+  const topPlay = panels?.play && playButton ? createPortal(<>{recordButton}{stopButton}{playButton}</>, panels.play) : null;
   const placed = (Object.keys(views) as CodingView[]).map((view) => {
     const content = views[view];
     if (!content) return null;
