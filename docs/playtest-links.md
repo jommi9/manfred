@@ -11,7 +11,7 @@ OhMyGame's cloud, and publishing to the Community is separate from it.
 
 ## Sharing
 
-The Notes panel in the Game panel starts with **Share for feedback**. The first time, it asks for
+The Game panel's **Playtest** button opens a panel that starts with **Share playtest**. The first time, it asks for
 the playtest host's address and key (`PUT /playtest-host`, kept in the data directory as
 `playtest-host.json` with the app's other keys; the key never reaches the renderer or a project).
 The daemon keeps them only once the host has answered with that key.
