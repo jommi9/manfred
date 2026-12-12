@@ -1,8 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { registerWebRendererRoutes, rewriteWebApiUrl } from "../src/daemon/web-renderer.js";
 import {
   applyDefaultMemoryCommandLineSwitches,
   applyLowMemoryCommandLineSwitches,
@@ -143,5 +145,52 @@ describe("low-memory launch preference and flags", () => {
     expect(appendNodeMemoryOptions("--max-old-space-size=512 --optimize-for-size", 256)).toBe(
       "--max-old-space-size=512 --optimize-for-size",
     );
+  });
+});
+
+describe("built web renderer mode", () => {
+  it("rewrites /api URLs without touching static renderer paths", () => {
+    expect(rewriteWebApiUrl("/api")).toBe("/");
+    expect(rewriteWebApiUrl("/api/health")).toBe("/health");
+    expect(rewriteWebApiUrl("/api/projects?limit=10")).toBe("/projects?limit=10");
+    expect(rewriteWebApiUrl("/api?foo=1")).toBe("/?foo=1");
+    expect(rewriteWebApiUrl("/")).toBe("/");
+    expect(rewriteWebApiUrl("/assets/main.js")).toBe("/assets/main.js");
+    expect(rewriteWebApiUrl("/api-docs")).toBe("/api-docs");
+  });
+
+  it("serves built HTML and hashed assets while blocking path traversal", async () => {
+    const rendererDir = path.join(directory, "renderer");
+    await mkdir(path.join(rendererDir, "assets"), { recursive: true });
+    await writeFile(path.join(rendererDir, "index.html"), "<!doctype html><title>Manfred</title>");
+    await writeFile(path.join(rendererDir, "assets", "app-abc.js"), "console.log('ok');");
+    await writeFile(path.join(directory, "secret.txt"), "nope");
+
+    const app = Fastify({ rewriteUrl: (request) => rewriteWebApiUrl(request.url ?? "/") });
+    registerWebRendererRoutes(app, rendererDir);
+    app.get("/health", async () => ({ status: "ok" }));
+
+    try {
+      const index = await app.inject({ method: "GET", url: "/" });
+      expect(index.statusCode).toBe(200);
+      expect(index.headers["content-type"]).toBe("text/html; charset=utf-8");
+      expect(index.headers["cache-control"]).toBe("no-cache");
+      expect(index.body).toContain("Manfred");
+
+      const asset = await app.inject({ method: "GET", url: "/assets/app-abc.js" });
+      expect(asset.statusCode).toBe(200);
+      expect(asset.headers["content-type"]).toBe("text/javascript");
+      expect(asset.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+      expect(asset.body).toBe("console.log('ok');");
+
+      const api = await app.inject({ method: "GET", url: "/api/health" });
+      expect(api.statusCode).toBe(200);
+      expect(api.json()).toEqual({ status: "ok" });
+
+      const traversal = await app.inject({ method: "GET", url: "/assets/..%2F..%2Fsecret.txt" });
+      expect(traversal.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
   });
 });

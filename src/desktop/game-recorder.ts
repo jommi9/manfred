@@ -75,7 +75,7 @@ export class GameRecorder {
     const host = new BrowserWindow({
       show: false,
       title: "Game recorder",
-      webPreferences: { partition: PARTITION, preload: this.options.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+      webPreferences: { partition: PARTITION, preload: this.options.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
     });
     let hostFinished!: Recording["hostFinished"];
     const finished = new Promise<number>((resolve, reject) => { hostFinished = { resolve, reject }; });

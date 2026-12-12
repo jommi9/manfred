@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import sharp from "sharp";
+import { loadSharp } from "./sharp.js";
 import { analyzeBitmap } from "../shared/capture-analysis.js";
 import type { GameUseHookInput, GameUseHookResults } from "../shared/extension-host-protocol.js";
 import {
@@ -346,6 +346,7 @@ export async function readCapture(file: string): Promise<Omit<PlaytestCapture, "
   } finally {
     await handle.close();
   }
+  const sharp = await loadSharp();
   const decode = () => sharp(bytes, { limitInputPixels: MAX_CAPTURE_PIXELS, failOn: "error" });
   const metadata = await decode().metadata().catch(() => undefined);
   if (!metadata || (metadata.format !== "png" && metadata.format !== "jpeg") || !metadata.width || !metadata.height)

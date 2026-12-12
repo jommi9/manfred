@@ -1,7 +1,4 @@
-import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
-import type {
-  AudioOutputFormat,
-} from "../shared/audio.js";
+import type { AudioOutputFormat } from "../shared/audio.js";
 import { AudioGenerationError } from "./audio-generation.js";
 
 export const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
@@ -30,6 +27,7 @@ export async function inspectAudio(
   expected?: AudioOutputFormat,
   statusCode = 400,
 ) {
+  const { ALL_FORMATS, BufferSource, Input } = await import("mediabunny");
   const input = new Input({
     source: new BufferSource(bytes),
     formats: ALL_FORMATS,

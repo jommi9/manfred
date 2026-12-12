@@ -28,7 +28,8 @@ interface Pattern {
 }
 
 let index: { exact: Map<string, Set<string>>; patterns: Pattern[] } | undefined;
-// Canvases render often; each language keeps its own results.
+// Canvases render often; each language keeps a bounded LRU of recent lookups.
+const MAX_CACHED_TRANSLATIONS = 500;
 const cache = new Map<string, Map<string, string>>();
 
 function section(resources: unknown, path: string): unknown {
@@ -114,17 +115,23 @@ export function localizedTemplateText(
   const results = cache.get(i18next.language) ?? new Map<string, string>();
   cache.set(i18next.language, results);
   let result = results.get(text);
-  if (result === undefined) {
-    const whole = translatePhrase(text);
-    const parts = text.split(PART_SEPARATOR);
-    result =
-      whole ??
-      (parts.length < 2
-        ? text
-        : parts
-            .map((part) => translatePhrase(part) ?? part)
-            .join(PART_SEPARATOR));
+  if (result !== undefined) {
+    results.delete(text);
     results.set(text, result);
+    return result;
+  }
+  const whole = translatePhrase(text);
+  const parts = text.split(PART_SEPARATOR);
+  result =
+    whole ??
+    (parts.length < 2
+      ? text
+      : parts
+          .map((part) => translatePhrase(part) ?? part)
+          .join(PART_SEPARATOR));
+  results.set(text, result);
+  while (results.size > MAX_CACHED_TRANSLATIONS) {
+    results.delete(results.keys().next().value!);
   }
   return result;
 }

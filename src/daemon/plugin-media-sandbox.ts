@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
-import { EvalFlags, JSException, QuickJS, type JSValueHandle } from "quickjs-wasi";
+import type { JSValueHandle } from "quickjs-wasi";
 
 // Runs a plugin's media adapter (docs/media-provider-plugins.md) in QuickJS
 // compiled to WebAssembly. The script has no file system, processes, timers,
@@ -174,6 +174,7 @@ export async function runMediaAdapter(call: MediaSandboxCall): Promise<unknown> 
   let used = 0;
   let since: number | undefined;
   let closed = false;
+  const { EvalFlags, JSException, QuickJS } = await import("quickjs-wasi");
   const vm = await QuickJS.create({
     wasm: await quickjsModule(),
     memoryLimit: MEDIA_SANDBOX_MEMORY_BYTES,

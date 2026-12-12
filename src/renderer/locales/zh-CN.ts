@@ -1000,7 +1000,7 @@ const zhCN: typeof en = {
   home: {
     placeholder: "描述你想做的游戏…",
     startBlank: "空白项目",
-    explore: "探索",
+    explore: "可试玩示例",
     importFolder: "选择项目",
     allProjects: "全部项目",
     toCommunity: "去社区",
@@ -1161,13 +1161,13 @@ const zhCN: typeof en = {
   examples: {
     loadingName: "正在加载 {{name}}",
     downloadFailed: "无法下载此示例。",
-    preparingRemix: "正在准备改编…",
+    preparingRemix: "正在复制项目…",
     play: "试玩",
     playName: "试玩 {{name}}",
     example: "示例",
-    exampleType: "示例 · {{type}}",
-    remixTitle: "把这个示例复制成一个可以修改的新项目",
-    remix: "改编",
+    exampleType: "试玩预览 · {{type}}",
+    remixTitle: "把这个可试玩示例复制成一个新的本地项目以便编辑",
+    remix: "复制并编辑",
   },
   creator: {
     create: "创建项目",

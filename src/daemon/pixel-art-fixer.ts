@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "./sharp.js";
 import { perfectPixel } from "./perfect-pixel.js";
 
 /**
@@ -42,6 +42,7 @@ export interface PixelArtFixResult {
 }
 
 export async function fixPixelArt(bytes: Buffer): Promise<PixelArtFixResult> {
+  const sharp = await loadSharp();
   const source = await sharp(bytes, {
     animated: false,
     limitInputPixels: MAX_INPUT_PIXELS,
@@ -98,6 +99,7 @@ async function workingImage(
 ): Promise<{ data: Buffer; width: number; height: number }> {
   let image: { data: Buffer; width: number; height: number } = { data: Buffer.from(data), width, height };
   if (Math.min(width, height) < SMALL_SIDE) {
+    const sharp = await loadSharp();
     const factor = Math.ceil((SMALL_TARGET + 1) / Math.min(width, height));
     image = {
       data: await sharp(data, { raw: { width, height, channels: 4 } })

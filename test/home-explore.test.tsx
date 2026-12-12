@@ -143,7 +143,7 @@ it("shows a pending Remix on its card and enables the action again after complet
   const remix = card.querySelector<HTMLButtonElement>(".home-explore-remix")!;
   await act(async () => remix.click());
   expect(remix.disabled).toBe(true);
-  expect(remix.textContent).toBe("Preparing Remix…");
+  expect(remix.textContent).toBe("Copying project…");
   expect(onOpen).not.toHaveBeenCalled();
   await act(async () => finish(created));
   expect(onOpen).toHaveBeenCalledWith(created.id);

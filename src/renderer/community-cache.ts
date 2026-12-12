@@ -9,6 +9,10 @@ import { DEFAULT_COMMUNITY_FILTERS, type CommunityFilters } from "./community-fi
  * It belongs to one viewer: likes and an owner's hidden works never carry over
  * to another account or a signed-out window.
  */
+const MAX_CACHED_GAMES = 200;
+const MAX_CACHED_PROFILES = 50;
+const MAX_CACHED_SCROLLS = 50;
+
 let viewer: string | undefined;
 const games = new Map<string, CommunityGame>();
 let listIds: string[] | undefined;
@@ -17,6 +21,10 @@ let listIds: string[] | undefined;
 const profiles = new Map<string, { author: CommunityProfile["author"]; otherLikes: number; ids: string[] }>();
 let listFilters: CommunityFilters = { ...DEFAULT_COMMUNITY_FILTERS };
 const scrollPositions = new Map<string, number>();
+
+function trimMap<K, V>(map: Map<K, V>, max: number): void {
+  while (map.size > max) map.delete(map.keys().next().value!);
+}
 
 export function communityViewer(state: AuthState): string {
   return state.status === "signed-in" ? `user:${state.user.id}` : "visitor";
@@ -31,7 +39,11 @@ function forViewer(current: string): void {
 }
 
 function keep(list: CommunityGame[]): string[] {
-  for (const game of list) games.set(game.id, game);
+  for (const game of list) {
+    games.delete(game.id);
+    games.set(game.id, game);
+  }
+  trimMap(games, MAX_CACHED_GAMES);
   return list.map((game) => game.id);
 }
 
@@ -55,7 +67,12 @@ export function keepGames(current: string, list: CommunityGame[]): void {
 /** A game from its detail, a list or a profile, whichever was read last. */
 export function cachedGame(current: string, gameId: string): CommunityGame | undefined {
   forViewer(current);
-  return games.get(gameId);
+  const game = games.get(gameId);
+  if (game) {
+    games.delete(gameId);
+    games.set(gameId, game);
+  }
+  return game;
 }
 
 /** Related games before the service answers: the list without this game. */
@@ -79,11 +96,13 @@ export function cachedProfile(current: string, authorId: string): CommunityProfi
 
 export function keepProfile(current: string, profile: CommunityProfile): void {
   forViewer(current);
+  profiles.delete(profile.author.id);
   profiles.set(profile.author.id, {
     author: profile.author,
     otherLikes: profile.totalLikes - likes(profile.games),
     ids: keep(profile.games),
   });
+  trimMap(profiles, MAX_CACHED_PROFILES);
 }
 
 function likes(list: CommunityGame[]): number {
@@ -117,7 +136,9 @@ export function cachedScrollTop(key: string): number {
 }
 
 export function keepScrollTop(key: string, top: number): void {
+  scrollPositions.delete(key);
   scrollPositions.set(key, top);
+  trimMap(scrollPositions, MAX_CACHED_SCROLLS);
 }
 
 /** For tests. */

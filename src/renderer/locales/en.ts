@@ -1015,7 +1015,7 @@ const en = {
   home: {
     placeholder: "Describe the game you want to create...",
     startBlank: "Blank project",
-    explore: "Explore",
+    explore: "Playable examples",
     importFolder: "Choose project",
     allProjects: "All projects",
     toCommunity: "Go to Community",
@@ -1176,13 +1176,13 @@ const en = {
   examples: {
     loadingName: "Loading {{name}}",
     downloadFailed: "Could not download this example.",
-    preparingRemix: "Preparing Remix…",
+    preparingRemix: "Copying project…",
     play: "Play",
     playName: "Play {{name}}",
     example: "Example",
-    exampleType: "Example · {{type}}",
-    remixTitle: "Copy this example into a new project you can change",
-    remix: "Remix",
+    exampleType: "Playable preview · {{type}}",
+    remixTitle: "Copy this playable example into a new local project you can edit",
+    remix: "Edit a copy",
   },
   creator: {
     create: "Create project",

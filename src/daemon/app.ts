@@ -213,6 +213,7 @@ import { EXTERNAL_MCP_PATH, EXTERNAL_MCP_ROOTS_HEADER, type ExternalAgentSetting
 import type { UpdateWebSearchSettings } from "../shared/web-search.js";
 import { WebSearchSettingsStore } from "./web-search-settings.js";
 import { WebSearchService } from "./web-search.js";
+import { registerWebRendererRoutes, rewriteWebApiUrl } from "./web-renderer.js";
 import { LOW_MEMORY_PROFILE } from "../shared/low-memory.js";
 
 export interface AppOptions {
@@ -275,6 +276,8 @@ export interface AppOptions {
   pluginSafeMode?: boolean;
   /** Low-memory mode: aggressive preview, extension host, and agent session eviction + heap caps. */
   lowMemoryMode?: boolean;
+  /** Built renderer folder (`dist/renderer`) to serve directly for browser-only mode. */
+  webRendererDirectory?: string;
   /** Catalog and covers bundled with the app; omitted means no examples. */
   examplesDirectory?: string;
   /** Full example folders already prepared in a development checkout. */
@@ -1660,7 +1663,13 @@ export function createApp(options: AppOptions = {}) {
     // A plugin's id, up to 129 characters, is one encoded route parameter.
     routerOptions: { maxParamLength: 300 },
     ajv: { customOptions: { coerceTypes: false } },
+    ...(options.webRendererDirectory
+      ? { rewriteUrl: (request: { url?: string }) => rewriteWebApiUrl(request.url ?? "/") }
+      : {}),
   });
+  if (options.webRendererDirectory) {
+    registerWebRendererRoutes(app, options.webRendererDirectory);
+  }
   if (options.logger) {
     logFailedRequests(app);
     const activity = new ActivityLog(app.log);

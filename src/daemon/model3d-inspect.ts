@@ -1,11 +1,18 @@
-import { NodeIO, type Node } from "@gltf-transform/core";
-import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import type { Node } from "@gltf-transform/core";
 import type { Model3DMetadata } from "../shared/contracts.js";
 import { Model3DGenerationError } from "./model3d.js";
 
+async function createGltfIo() {
+  const [{ NodeIO }, { ALL_EXTENSIONS }] = await Promise.all([
+    import("@gltf-transform/core"),
+    import("@gltf-transform/extensions"),
+  ]);
+  return new NodeIO().registerExtensions(ALL_EXTENSIONS);
+}
+
 export async function inspectModel3D(bytes: Buffer): Promise<Model3DMetadata> {
   try {
-    const document = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(bytes);
+    const document = await (await createGltfIo()).readBinary(bytes);
     const root = document.getRoot();
     let triangles = 0;
     for (const mesh of root.listMeshes()) for (const primitive of mesh.listPrimitives()) {
@@ -21,7 +28,7 @@ export async function inspectModel3D(bytes: Buffer): Promise<Model3DMetadata> {
 /** Preserve skins and animation transforms by rotating a new scene parent, leaving local bone coordinates intact. */
 export async function modelFacingPositiveZ(bytes: Buffer, axis?: Model3DMetadata["forwardAxis"]): Promise<Buffer> {
   if (axis !== "+X") return bytes;
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS), document = await io.readBinary(bytes);
+  const io = await createGltfIo(), document = await io.readBinary(bytes);
   // A root may belong to several scenes. Snapshot memberships before addChild
   // removes those memberships, and share its wrapper across the same scenes.
   const scenes = document.getRoot().listScenes().map((scene) => ({ scene, children: scene.listChildren() }));

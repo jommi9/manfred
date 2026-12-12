@@ -65,7 +65,7 @@ interface FileUsage {
 
 const FILES_PER_BATCH = 4;
 const TAIL_BYTES = 64;
-const CHUNK_BYTES = 4 * 1024 * 1024;
+const CHUNK_BYTES = 512 * 1024;
 const HEAD_BYTES = 400;
 /** A longer pause in a turn is waiting, such as for an approval, not work. */
 const IDLE_GAP_MS = 15 * 60 * 1000;

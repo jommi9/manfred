@@ -4,15 +4,12 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import sharp from "sharp";
 import yazl from "yazl";
 import { MAX_MEDIA_FRAMES, MAX_MEDIA_OUTPUT_BYTES, MAX_MEDIA_TOTAL_PIXELS } from "../shared/media-tools.js";
 import { readMediaDimensions } from "./media-dimensions.js";
+import { loadSharp } from "./sharp.js";
 
 const execFileAsync = promisify(execFile);
-// libvips keeps recently read files open, and Windows cannot delete or move an
-// open file. Media tools read workspace assets the person may remove next.
-sharp.cache({ files: 0 });
 const MAX_PIXELS = 100_000_000;
 const MAX_FRAMES = MAX_MEDIA_FRAMES;
 const IMAGE_FORMATS = new Set(["png", "jpeg", "webp"] as const);
@@ -46,6 +43,8 @@ function checkPixelBudget(pixels: number): void {
 }
 
 async function inputPixels(paths: readonly string[]): Promise<number> {
+  if (!paths.length) return 0;
+  const sharp = await loadSharp();
   let total = 0;
   for (const source of paths) {
     const metadata = await sharp(source, { animated: false, limitInputPixels: MAX_PIXELS }).metadata();
@@ -102,6 +101,7 @@ export async function cropImage(
   const format = options.format ?? "png";
   assertImageFormat(format);
   await inputPixels([options.inputPath]);
+  const sharp = await loadSharp();
   const bytes = await sharp(options.inputPath, { limitInputPixels: MAX_PIXELS })
     .autoOrient()
     .extract({
@@ -118,6 +118,7 @@ export async function cropImage(
 export async function extractGifFrames(
   options: SingleImageOptions,
 ): Promise<MediaOutput[]> {
+  const sharp = await loadSharp();
   const source = sharp(options.inputPath, {
     animated: true,
     limitInputPixels: MAX_PIXELS,
@@ -170,6 +171,7 @@ export async function composeImageLayers(options: {
     throw new Error("Layers must match 1-100 input images");
   checkPixelBudget(options.width * options.height);
   await inputPixels(options.inputPaths.filter((_, index) => options.layers[index]?.visible && options.layers[index]?.opacity !== 0));
+  const sharp = await loadSharp();
   const layers: Array<{ input: Buffer; left: number; top: number }> = [];
   let scaledPixels = 0;
   let layerBytes = 0;
@@ -245,6 +247,7 @@ export async function splitImageGrid(
   const selectedSet = new Set(selected);
   const format = options.format ?? "png";
   assertImageFormat(format);
+  const sharp = await loadSharp();
   const source = sharp(options.inputPath, {
     animated: false,
     limitInputPixels: MAX_PIXELS,
@@ -380,6 +383,7 @@ export async function extractVideoStrip(
     const outputs: MediaOutput[] = [];
     let outputBytes = 0;
     let pixels = 0;
+    const sharp = await loadSharp();
     for (const index of indices) {
       const file = path.join(temporary, files[index]!);
       outputBytes += (await stat(file)).size;
@@ -447,6 +451,7 @@ export async function composeVideo(
   );
   try {
     await inputPixels(options.framePaths);
+    const sharp = await loadSharp();
     const dimensions = await Promise.all(options.framePaths.map(async (source) => {
       const metadata = await sharp(source, { animated: false, limitInputPixels: MAX_PIXELS }).metadata();
       const displayed = metadata.autoOrient ?? metadata;

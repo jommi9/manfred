@@ -21,6 +21,9 @@ interface CachedSession {
 
 export type ConversationInfo = Pick<SessionInfo, "path" | "id" | "name" | "created" | "modified" | "messageCount" | "firstMessage">;
 
+const MAX_CACHED_SESSIONS = 10;
+const MAX_CACHED_METADATA = 500;
+
 /** Read-only UI view without images and long tool output. Never pass these managers to an agent. */
 export class ConversationCache {
   readonly #cache = new Map<string, CachedSession>();
@@ -34,12 +37,18 @@ export class ConversationCache {
     if (!stats) { this.#metadata.delete(file); this.#cache.delete(file); return undefined; }
     const signature = fileSignature(stats);
     const cached = this.#metadata.get(file);
-    if (cached?.signature === signature) return cached.info;
+    if (cached?.signature === signature) {
+      this.#metadata.delete(file);
+      this.#metadata.set(file, cached);
+      return cached.info;
+    }
     const manager = await this.read(project, file);
     if (!manager) return undefined;
     const info = sessionInfo(manager, file, stats.mtime);
     // Cache the signature of the bytes actually read, not a newer append.
+    this.#metadata.delete(file);
     this.#metadata.set(file, { signature: this.#cache.get(file)?.signature ?? signature, info });
+    while (this.#metadata.size > MAX_CACHED_METADATA) this.#metadata.delete(this.#metadata.keys().next().value!);
     return info;
   }
 
@@ -118,7 +127,7 @@ export class ConversationCache {
       sample: await fileSample(file, stats.size), appendable, entries, manager };
     this.#cache.delete(file);
     this.#cache.set(file, loaded);
-    while (this.#cache.size > 32) this.#cache.delete(this.#cache.keys().next().value!);
+    while (this.#cache.size > MAX_CACHED_SESSIONS) this.#cache.delete(this.#cache.keys().next().value!);
     // A run may finish while this asynchronous read yields. Include its final append.
     const latest = await stat(file).catch(() => undefined);
     if (!latest || fileSignature(latest) !== signature) return this.#read(project, file);

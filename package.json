@@ -33,6 +33,8 @@
     "dev:desktop:low-memory": "bun run prepare:preinstalled-plugins && bun run build:host && bun --bun node_modules/concurrently/dist/bin/index.js --kill-others --names renderer,desktop --prefix-colors green,cyan \"bun run dev:renderer\" \"bun --bun node_modules/electron/cli.js . --low-memory\"",
     "dev:renderer": "bun --bun node_modules/vite/bin/vite.js --host 127.0.0.1 --port 43120",
     "start": "node dist/daemon/server.js",
+    "start:web": "bun run prepare:preinstalled-plugins && bun run build:host && bun run build:renderer && node dist/daemon/server.js --serve-web --open",
+    "start:web:low-memory": "bun run prepare:preinstalled-plugins && bun run build:host && bun run build:renderer && node --max-old-space-size=256 --optimize-for-size dist/daemon/server.js --serve-web --low-memory --open",
     "build:multiplayer": "bun run build:packages",
     "start:multiplayer": "node --env-file-if-exists=packages/server/.env packages/games/dist/server.js",
     "start:desktop": "bun run prepare:preinstalled-plugins && bun run build:host && bun run build:renderer && bun --bun node_modules/electron/cli.js . --built-renderer",

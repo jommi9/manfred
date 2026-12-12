@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "./sharp.js";
 import { MAX_MEDIA_TOTAL_PIXELS } from "../shared/media-tools.js";
 import { ImageGenerationError } from "./openai-image.js";
 import { sniffImageType } from "./image-format.js";
@@ -21,6 +21,7 @@ export async function prepareBackgroundImage(bytes: Buffer) {
   if (!sniffImageType(bytes))
     throw new ImageGenerationError("Choose a PNG, JPEG or WebP image", 400);
   try {
+    const sharp = await loadSharp();
     const image = sharp(bytes, decodeOptions);
     const metadata = await image.metadata();
     if ((metadata.pages ?? 1) !== 1)
@@ -70,6 +71,7 @@ export async function applyBackgroundAlpha(
       "Background removal must return a transparent PNG",
     );
   try {
+    const sharp = await loadSharp();
     const image = sharp(bytes, decodeOptions);
     const metadata = await image.metadata();
     if (

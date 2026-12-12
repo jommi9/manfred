@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "./sharp.js";
 import {
   parseHexColor,
   type PixelArtCheckBatch,
@@ -38,6 +38,7 @@ export class PixelArtCheckError extends Error {
 interface Decoded { data: Buffer; width: number; height: number }
 
 async function decode(bytes: Buffer): Promise<Decoded> {
+  const sharp = await loadSharp();
   const { data, info } = await sharp(bytes, {
     animated: false,
     limitInputPixels: MAX_INPUT_PIXELS,

@@ -1,5 +1,5 @@
 import type { ImageAspectRatio, ImageModelRef, ImageOutputFormat, ImageResolution, ImageSize, PromptImage } from "../shared/contracts.js";
-import sharp from "sharp";
+import { loadSharp } from "./sharp.js";
 import { sniffImageType } from "./image-format.js";
 import type { MediaTaskJournal } from "./media-task-journal.js";
 
@@ -138,6 +138,7 @@ export class OpenAIImageGenerator implements ImageGenerator {
 
 /** Rejects generated assets that carry a painted background instead of real alpha. */
 export async function assertTransparentImage(bytes: Buffer): Promise<void> {
+  const sharp = await loadSharp();
   const metadata = await sharp(bytes).metadata().catch(() => undefined);
   if (!metadata?.hasAlpha) throw new ImageGenerationError("The image model did not return a transparent image", 502);
   const { data } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

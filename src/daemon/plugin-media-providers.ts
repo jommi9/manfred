@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { audioResponseEncoding, readEncodedAudio } from "./plugin-audio-response.js";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
+import { loadSharp } from "./sharp.js";
 import { AUDIO_VOICE_ID_MAX_LENGTH, AUDIO_VOICE_ID_PATTERN, type AudioGenerationRequest, type AudioModel, type AudioOutputFormat, type AudioTranscription, type AudioTranscriptionRequest, type AudioVoice, type AudioVoicePage, type GeneratedAudio } from "../shared/audio.js";
 import type { BackgroundRemovalModel, ImageModelRef, ImageModel, MediaProviderStatus, Model3DModel, Model3DOptions, Model3DAnimationAction, Model3DBalance, PromptImage, VideoModel, VideoReferenceMode } from "../shared/contracts.js";
 import { MAX_ANIMATION_ACTIONS } from "../shared/generation-config.js";
@@ -1429,6 +1429,7 @@ async function scaleReferences(images: readonly PromptImage[], maximum: number |
   return Promise.all(images.map(async (image) => {
     if (maximum === undefined) return { mediaType: image.mediaType, base64: image.data };
     const bytes = Buffer.from(image.data, "base64");
+    const sharp = await loadSharp();
     const { width, height } = await sharp(bytes, { animated: false }).metadata().catch(() => {
       throw new ImageGenerationError("A reference picture could not be read", 400);
     });

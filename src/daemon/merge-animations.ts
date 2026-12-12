@@ -1,5 +1,4 @@
-import { NodeIO, type Accessor, type Animation, type Buffer as GltfBuffer, type Document, type Node } from "@gltf-transform/core";
-import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import type { Accessor, Animation, Buffer as GltfBuffer, Document, Node } from "@gltf-transform/core";
 import { Model3DGenerationError } from "./model3d.js";
 
 /**
@@ -10,6 +9,10 @@ export async function mergeAnimationClips(files: Buffer[]): Promise<Buffer> {
   const [first, ...rest] = files;
   if (!first) throw new Model3DGenerationError("No animated models to merge");
   if (rest.length === 0) return first;
+  const [{ NodeIO }, { ALL_EXTENSIONS }] = await Promise.all([
+    import("@gltf-transform/core"),
+    import("@gltf-transform/extensions"),
+  ]);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const target = await io.readBinary(first);
   const root = target.getRoot();
