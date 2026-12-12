@@ -658,7 +658,7 @@ describe("project archive import", () => {
     [
       "no manifest",
       { "index.html": "game" },
-      "not an OhMyGame project archive",
+      "not an Manfred project archive",
     ],
     [
       "another format",
@@ -668,7 +668,7 @@ describe("project archive import", () => {
           version: 1,
         }),
       },
-      "not an OhMyGame project archive",
+      "not an Manfred project archive",
     ],
     [
       "a newer format version",
@@ -679,7 +679,7 @@ describe("project archive import", () => {
           project: {},
         }),
       },
-      "newer version of OhMyGame",
+      "newer version of Manfred",
     ],
     [
       "an unknown project type",
@@ -740,7 +740,7 @@ describe("project archive import", () => {
     ]);
     await expect(
       importProjectArchive(projects, await zipArchive({ ".ohmygame/settings.json": JSON.stringify({ version: 2, name: "Later", type: "web-game" }) })),
-    ).rejects.toThrow("exported by a newer version of OhMyGame");
+    ).rejects.toThrow("exported by a newer version of Manfred");
   });
 
   it("imports a folder as the type its ohmygame.json names", async () => {

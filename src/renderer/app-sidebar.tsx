@@ -43,7 +43,7 @@ import { UserAvatar } from "./user-avatar.js";
 import { attentionLabel, ProjectAttentionMark, useProjectAttention } from "./project-attention.js";
 import { moveSidebarProject, PROJECT_COUNTS, publishSidebarProjects, setVisibleProjects, shownProjects, useSidebarProjectList, type VisibleProjects } from "./sidebar-projects.js";
 import type { ConversationSummary, ProjectState } from "../shared/contracts.js";
-import { APP_NAME } from "../shared/brand.js";
+import { APP_NAME, SHOW_SIGN_IN } from "../shared/brand.js";
 import { language, t } from "./i18n.js";
 import { openCommandMenu, shortcut, shortcutKeys } from "./command-menu.js";
 import "./app-sidebar.css";
@@ -691,12 +691,13 @@ function openSettings(section: "account" | "about"): void {
 }
 
 // The account at the foot of the sidebar: your avatar and name, or Sign in
-// while signed out. Its menu holds settings either way.
+// while signed out. Its menu holds settings either way. With SHOW_SIGN_IN off,
+// a signed-out foot is just Settings.
 function AccountMenu({ active, avatarSize, onNavigate }: { active: boolean; avatarSize: number; onNavigate: (page: AppNavigationTarget) => void }) {
   const auth = useAuth();
   const signedIn = auth.state.status === "signed-in" ? auth.state.user : undefined;
   const loading = auth.state.status === "loading";
-  const name = signedIn?.name ?? (loading ? t("sidebar.loadingAccount") : t("common.signIn"));
+  const name = signedIn?.name ?? (!SHOW_SIGN_IN ? t("common.settings") : loading ? t("sidebar.loadingAccount") : t("common.signIn"));
   const settings: MenuEntry = { label: t("common.settings"), icon: <Settings size="md" />, shortcut: shortcut(","), onSelect: () => onNavigate("settings") };
   const about: MenuEntry = { label: t("sidebar.about"), icon: <InfoCircle size="md" />, onSelect: () => openSettings("about") };
   const items: MenuEntry[] = signedIn ? [
@@ -708,7 +709,7 @@ function AccountMenu({ active, avatarSize, onNavigate }: { active: boolean; avat
     about,
   ] : [
     // Signed out, the menu leads with signing in; settings stay one step away.
-    { label: t("sidebar.signIn"), icon: <LogIn size="md" />, disabled: loading, onSelect: auth.openSignIn },
+    ...(SHOW_SIGN_IN ? [{ label: t("sidebar.signIn"), icon: <LogIn size="md" />, disabled: loading, onSelect: auth.openSignIn }] : []),
     settings,
     "separator",
     about,
@@ -721,7 +722,7 @@ function AccountMenu({ active, avatarSize, onNavigate }: { active: boolean; avat
             <UserAvatar className="sidebar-avatar-image" name={signedIn.name} avatarUrl={signedIn.avatarUrl} />
           </span>
         ) : (
-          <span className="sidebar-guest" style={{ width: avatarSize, height: avatarSize }} aria-hidden="true"><UserRound size="md" /></span>
+          <span className="sidebar-guest" style={{ width: avatarSize, height: avatarSize }} aria-hidden="true">{SHOW_SIGN_IN ? <UserRound size="md" /> : <Settings size="md" />}</span>
         )}
         <span className="sidebar-item-label"><strong>{name}</strong></span>
       </button>

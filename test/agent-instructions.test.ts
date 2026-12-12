@@ -47,12 +47,12 @@ describe("the person's own agent instructions", () => {
     const store = new AgentInstructionsStore(dataDirectory);
 
     expect(await store.get()).toBe("");
-    expect(await store.problem()).toMatch(/isn't a file this version of OhMyGame can read/);
+    expect(await store.problem()).toMatch(/isn't a file this version of Manfred can read/);
     await expect(store.set("Mine")).rejects.toMatchObject({ statusCode: 409 });
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ version: 2, text: "From a newer app" });
   });
 
-  it("come after OhMyGame's own instructions, in every kind of project", () => {
+  it("come after Manfred's own instructions, in every kind of project", () => {
     for (const type of ["general", "web-game", "asset-canvas", "plugin"] as const) {
       const own = appendSystemPromptForProject({ type });
       const withUser = appendSystemPromptForProject({ type, userInstructions: " Name every file in English. " });
@@ -118,12 +118,12 @@ describe("agent instructions API", () => {
     return { call, dataDirectory };
   }
 
-  it("shows OhMyGame's instructions for each kind of project and saves the person's", async () => {
+  it("shows Manfred's instructions for each kind of project and saves the person's", async () => {
     const { call } = await start();
     const initial = (await call<AgentInstructionsView>("GET", "/settings/agent-instructions")).body;
     expect(initial.custom).toBe("");
     expect(initial.builtIn.map((entry) => entry.type)).toEqual(["web-game", "general", "asset-canvas", "plugin"]);
-    expect(initial.builtIn.find((entry) => entry.type === "web-game")?.text).toContain("OhMyGame owns the dev server");
+    expect(initial.builtIn.find((entry) => entry.type === "web-game")?.text).toContain("Manfred owns the dev server");
     expect(initial.builtIn.find((entry) => entry.type === "general")?.text).toContain("Web preview is enabled by the user");
 
     const saved = await call<AgentInstructionsView>("PUT", "/settings/agent-instructions", { custom: " Reply in Chinese. " });

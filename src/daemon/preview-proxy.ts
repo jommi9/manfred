@@ -1827,7 +1827,7 @@ if (readPads) navigator.getGamepads = function () {
   if (!gameReadsPads) {
     gameReadsPads = true;
     releaseKeys();
-    if (padMap) console.info('OhMyGame: this game reads the gamepad itself, so the input map is off.');
+    if (padMap) console.info('Manfred: this game reads the gamepad itself, so the input map is off.');
   }
   return readPads();
 };

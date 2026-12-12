@@ -298,13 +298,13 @@ export function updateFailure(
   const lower = detail.toLowerCase();
   let code: DesktopUpdateErrorCode = "unknown";
   let title = "Update could not be completed";
-  let message = "OhMyGame is still available at the current version. Try again or copy the details if the problem continues.";
+  let message = "Manfred is still available at the current version. Try again or copy the details if the problem continues.";
 
   if (matches(lower, "read-only volume", "apptranslocation")) {
     // A downloaded app that wasn't moved with Finder runs from a read-only copy macOS makes of it.
     code = "location";
-    title = "Move OhMyGame to Applications to update";
-    message = "macOS is running OhMyGame from a read-only copy, so the update can't replace it. Quit OhMyGame, drag it into Applications in Finder, open it from there and update again.";
+    title = "Move Manfred to Applications to update";
+    message = "macOS is running Manfred from a read-only copy, so the update can't replace it. Quit Manfred, drag it into Applications in Finder, open it from there and update again.";
   } else if (error instanceof DesktopUpdatePreparationError && error.reason === "save") {
     code = "save";
     title = "Your work could not be saved";
@@ -312,7 +312,7 @@ export function updateFailure(
   } else if (error instanceof DesktopUpdatePreparationError && error.reason === "shutdown") {
     code = "shutdown";
     title = "A background service did not stop";
-    message = "The update did not start because OhMyGame could not close safely. Try again after the current task finishes.";
+    message = "The update did not start because Manfred could not close safely. Try again after the current task finishes.";
   } else if (matches(lower, "sha512", "checksum", "signature", "corrupt", "integrity")) {
     code = "verification";
     title = "The downloaded update could not be verified";
@@ -324,7 +324,7 @@ export function updateFailure(
   } else if (matches(lower, "eacces", "eperm", "access denied", "permission", "not permitted")) {
     code = "permission";
     title = "Windows blocked access to the update files";
-    message = "Close other OhMyGame windows and try again. If it still fails, security software or administrator permissions may be blocking the installer.";
+    message = "Close other Manfred windows and try again. If it still fails, security software or administrator permissions may be blocking the installer.";
   } else if (matches(
     lower,
     "enotfound",
@@ -354,7 +354,7 @@ export function updateFailure(
   } else if (phase === "install") {
     code = "installer";
     title = "The update installer could not start";
-    message = "The downloaded update is still available. Close other OhMyGame windows and try again.";
+    message = "The downloaded update is still available. Close other Manfred windows and try again.";
   }
 
   return { type: "error", phase, code, title, message, detail, retry, ...(version ? { version } : {}), dataSafe: true };

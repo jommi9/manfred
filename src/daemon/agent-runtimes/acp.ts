@@ -25,7 +25,7 @@ import { BRIDGE_SERVER_NAME } from "./tool-bridge.js";
 const PROTOCOL_VERSION = 1;
 /** The error an agent returns when it needs signing in first. */
 const AUTH_REQUIRED = -32000;
-const ACP_CLIENT = { name: "ohmygame", title: "OhMyGame", version: "1" };
+const ACP_CLIENT = { name: "ohmygame", title: "Manfred", version: "1" };
 /** The one model of an agent that offers no choice of model. */
 export const ACP_DEFAULT_MODEL = "default";
 
@@ -66,7 +66,7 @@ export class AcpConnection extends JsonRpcProcess {
     );
     if (result.protocolVersion !== PROTOCOL_VERSION)
       throw new AgentRuntimeCompatibilityError(
-        `${this.name} speaks Agent Client Protocol version ${String(result.protocolVersion)}; OhMyGame speaks version ${PROTOCOL_VERSION}.`,
+        `${this.name} speaks Agent Client Protocol version ${String(result.protocolVersion)}; Manfred speaks version ${PROTOCOL_VERSION}.`,
         "Agent Client Protocol version 1",
       );
     return record(result.agentCapabilities) ?? {};
@@ -561,7 +561,7 @@ export class AcpDriver implements NativeDriver {
     if (state.instruct)
       prompt.push({
         type: "text",
-        text: `<ohmygame-instructions>\n${this.context.instructions}${listed ? `\n\n${listed}` : ""}\n</ohmygame-instructions>${state.instruct === "again" ? "\n(These instructions replace any OhMyGame instructions given earlier in this session.)" : ""}`,
+        text: `<ohmygame-instructions>\n${this.context.instructions}${listed ? `\n\n${listed}` : ""}\n</ohmygame-instructions>${state.instruct === "again" ? "\n(These instructions replace any Manfred instructions given earlier in this session.)" : ""}`,
       });
     else if (state.listSkills && listed)
       prompt.push({

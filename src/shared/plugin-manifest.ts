@@ -1437,7 +1437,7 @@ interface SchemaNode {
 
 /** Lists whose values a newer app may add to; this one leaves out the names it doesn't know. */
 const OPEN_LISTS = new Set(["/categories", "/contributes/hooks"]);
-const IGNORED = "isn't known to this version of OhMyGame, so it's ignored";
+const IGNORED = "isn't known to this version of Manfred, so it's ignored";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1738,7 +1738,7 @@ export function validatePluginManifest(value: unknown, { project = false }: { pr
   const emptyThemes = new Set(contributes.themes?.filter((theme) => (theme.dark || theme.light) && !Object.keys({ ...theme.dark, ...theme.light }).length));
   if (emptyThemes.size) {
     contributes.themes!.forEach((theme, index) => {
-      if (emptyThemes.has(theme)) ignored.push({ path: `/contributes/themes/${index}`, message: "sets no colour this version of OhMyGame knows, so it's ignored" });
+      if (emptyThemes.has(theme)) ignored.push({ path: `/contributes/themes/${index}`, message: "sets no colour this version of Manfred knows, so it's ignored" });
     });
     contributes.themes = contributes.themes!.filter((theme) => !emptyThemes.has(theme));
   }
@@ -1970,11 +1970,11 @@ export function pluginApiIssue(
   return lowest && isNewerPluginVersion(lowest, hostApi)
     ? {
         fix: "update-app",
-        message: `This plugin needs a newer version of OhMyGame: plugin API ${range}, and this version has ${hostApi}. Update OhMyGame to use it.`,
+        message: `This plugin needs a newer version of Manfred: plugin API ${range}, and this version has ${hostApi}. Update Manfred to use it.`,
       }
     : {
         fix: "update-plugin",
-        message: `This plugin was made for an older version of OhMyGame: plugin API ${range}, and this version has ${hostApi}. Its author needs to update it.`,
+        message: `This plugin was made for an older version of Manfred: plugin API ${range}, and this version has ${hostApi}. Its author needs to update it.`,
       };
 }
 
@@ -1993,11 +1993,11 @@ export function pluginUiIssue(
   return major > Math.max(0, ...served.map(Number))
     ? {
         fix: "update-app",
-        message: `This plugin needs a newer version of OhMyGame: its pages use page components ${major}. Update OhMyGame to use it.`,
+        message: `This plugin needs a newer version of Manfred: its pages use page components ${major}. Update Manfred to use it.`,
       }
     : {
         fix: "update-plugin",
-        message: `This plugin was made for an older version of OhMyGame: its pages use page components ${major}, which it no longer has. Its author needs to update it.`,
+        message: `This plugin was made for an older version of Manfred: its pages use page components ${major}, which it no longer has. Its author needs to update it.`,
       };
 }
 

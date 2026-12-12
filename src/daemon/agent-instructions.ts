@@ -75,7 +75,7 @@ export class AgentInstructionsStore {
       }
       const stored = parseStored(text);
       if (stored) this.#text = stored.text;
-      else this.#problem = `${this.#file} isn't a file this version of OhMyGame can read.`;
+      else this.#problem = `${this.#file} isn't a file this version of Manfred can read.`;
     })();
     return this.#loading;
   }

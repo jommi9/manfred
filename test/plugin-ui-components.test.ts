@@ -1547,8 +1547,8 @@ describe("plugin check", () => {
     await writeFile(path.join(root, "shots", "one.png"), Buffer.from("89504e470d0a1a0a", "hex"));
     await writeFile(path.join(root, "shots", "big.png"), Buffer.alloc(1024 * 1024 + 1));
     expect(await messages(root, "warning")).toEqual([
-      "/categories/1 \"hologram\" isn't known to this version of OhMyGame, so it's ignored",
-      "/homepage isn't known to this version of OhMyGame, so it's ignored",
+      "/categories/1 \"hologram\" isn't known to this version of Manfred, so it's ignored",
+      "/homepage isn't known to this version of Manfred, so it's ignored",
     ]);
     expect(await messages(root, "warning")).not.toContainEqual(expect.stringContaining("no icon"));
     // One without an icon is shown by its first letter, which the author should know.
@@ -1604,7 +1604,7 @@ describe("plugin check", () => {
     expect(await messages(await plugin({ "index.html": load }, {}), "error")).toEqual([]);
     expect(await messages(await plugin({ "index.html": `${load}<script TYPE="MODULE">go()</script>` }), "error")).toEqual([expect.stringContaining("no inline scripts")]);
     // The install's own checks come first.
-    expect(await messages(await plugin({ "index.html": load }, { major: 999 }), "error")).toEqual([expect.stringContaining("Update OhMyGame")]);
+    expect(await messages(await plugin({ "index.html": load }, { major: 999 }), "error")).toEqual([expect.stringContaining("Update Manfred")]);
   });
 
   it("doesn't fail a page for what works", async () => {

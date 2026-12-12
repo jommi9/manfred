@@ -197,7 +197,7 @@ export class LibraryAgentSearch {
       );
     if (!target.approve)
       throw new Error(
-        `Adding from ${source.title} needs the person's go-ahead in OhMyGame. Ask them to add ${item.name} from that tab on the Library page, then use its id from library_search.`,
+        `Adding from ${source.title} needs the person's go-ahead in Manfred. Ask them to add ${item.name} from that tab on the Library page, then use its id from library_search.`,
       );
     const allowed = await target.approve(
       {

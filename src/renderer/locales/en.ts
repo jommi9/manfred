@@ -297,8 +297,8 @@ const en = {
   },
   settings: {
     nav: {
-      providers: "Providers",
-      agents: "Agents",
+      providers: "API Providers",
+      agents: "Subscription Agents",
       account: "Account",
       appearance: "Appearance",
       notifications: "Notifications",
@@ -440,8 +440,8 @@ const en = {
       back: "Back to Agents",
       notFound: "Agent not found",
       manage: "Open {{name}}",
-      ohmygameSummary: "Uses the models you connect in Providers",
-      ohmygameModel: "Uses the models you connect in Providers · now {{model}}",
+      ohmygameSummary: "Uses the models you connect in API Providers",
+      ohmygameModel: "Uses the models you connect in API Providers · now {{model}}",
       ohmygameDescription: "The built-in agent, using the models you connect.",
       models: "Models",
       modelsHint: "New conversations start on the last model used.",
@@ -2256,7 +2256,7 @@ const en = {
   },
   agents: {
     builtIn: "Built in",
-    ohmygameNoModels: "No models yet. Connect a provider in Providers.",
+    ohmygameNoModels: "No models yet. Connect a provider in API Providers.",
     manageModels: "Manage models",
     default: "Default",
     rescan: "Rescan",
@@ -2472,7 +2472,7 @@ const en = {
   agentError: {
     plan_needs_agent: {
       title: "Your plan works only in its own agent",
-      message: "The provider counts this plan only in its own coding agent and bills other apps as extra usage. Turn on that agent in Settings → Agents and choose one of its models, or connect an API key.",
+      message: "The provider counts this plan only in its own coding agent and bills other apps as extra usage. Turn on that agent in Settings → Subscription Agents and choose one of its models, or connect an API key.",
     },
     runtime_probe_failed: {
       title: "Local CLI check failed",

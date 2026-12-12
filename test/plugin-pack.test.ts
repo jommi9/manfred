@@ -149,7 +149,7 @@ describe("plugin template", () => {
 
   it("refuses the Plugin Builder's publisher, and names that can't be ids", async () => {
     const make = (publisher: string, name = "maker") => () => pluginTemplate({ publisher, name, displayName: "Maker", description: "Makes", parts: [] });
-    expect(make("personal")).toThrow("kept for OhMyGame");
+    expect(make("personal")).toThrow("kept for Manfred");
     // OhMyGame makes its own plugins for its npm scope, and the check takes them.
     expect(make("ohmygame")).not.toThrow();
     expect(await checkFolder(await folder(make("ohmygame")()))).toEqual([]);
@@ -199,7 +199,7 @@ describe("plugin packages for authors", () => {
     const made = run("create-ohmygame-plugin/dist/create.mjs", "maker", "--publisher", "acme", "--parts", PLUGIN_TEMPLATE_PARTS.join(","), "--yes");
     expect(made.status, made.stderr).toBe(0);
     expect(run("create-ohmygame-plugin/dist/create.mjs", "maker", "--publisher", "acme", "--yes").stderr).toContain("isn't empty");
-    expect(run("create-ohmygame-plugin/dist/create.mjs", "other", "--publisher", "personal", "--yes").stderr).toContain("kept for OhMyGame");
+    expect(run("create-ohmygame-plugin/dist/create.mjs", "other", "--publisher", "personal", "--yes").stderr).toContain("kept for Manfred");
     const checked = run("plugin-cli/dist/cli.mjs", "check", "maker");
     expect(checked.stdout, checked.stderr).toContain("No problems found");
     const packed = run("plugin-cli/dist/cli.mjs", "pack", "maker", "--pack-destination", ".");

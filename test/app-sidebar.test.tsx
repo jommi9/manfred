@@ -297,15 +297,15 @@ it("collapses to icons and resizes from its edge, remembering both", async () =>
   expect(frame().classList.contains("is-sidebar-collapsed")).toBe(false);
 });
 
-it("leads the signed-out menu with sign in and keeps settings and about", async () => {
+it("shows a signed-out foot as Settings, with no sign-in, and keeps settings and about", async () => {
   await render();
   const account =
     sidebar().querySelector<HTMLButtonElement>(".sidebar-account")!;
-  expect(account.textContent).toBe("Sign in");
+  expect(account.textContent).toBe("Settings");
   await act(async () => account.click());
-  expect(menuLabels()).toEqual(["Sign in", "Settings", "About Manfred"]);
-  await act(async () => document.querySelector<HTMLButtonElement>(".ui-menu-item")!.click());
-  expect(auth.openSignIn).toHaveBeenCalledOnce();
+  expect(menuLabels()).toEqual(["Settings", "About Manfred"]);
+  expect(auth.openSignIn).not.toHaveBeenCalled();
+  await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
 
   await act(async () => account.click());
   await act(async () => button("About Manfred")!.click());

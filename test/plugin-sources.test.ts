@@ -238,7 +238,7 @@ describe("PluginSources", () => {
         await close();
       }
     };
-    expect(await check({ engines: { "ohmygame-api": "^3.0.0" } })).toMatchObject({ code: "needs-app-update", message: expect.stringContaining("Update OhMyGame") });
+    expect(await check({ engines: { "ohmygame-api": "^3.0.0" } })).toMatchObject({ code: "needs-app-update", message: expect.stringContaining("Update Manfred") });
     const futureSlot = {
       contributes: { commands: [{ id: "play", title: "Play", run: { prompt: "Play" }, slots: [{ slot: "game.future" }] }] },
     };
@@ -346,7 +346,7 @@ describe("PluginSources", () => {
     });
   });
 
-  it("keeps the builder's publisher for itself, and OhMyGame's for its releases on the market and folders in development", async () => {
+  it("keeps the builder's publisher for itself, and Manfred's for its releases on the market and folders in development", async () => {
     // personal/ comes only from the Plugin Builder.
     const personalBytes = await zipped("personal/maker");
     const personal = marketRelease(personalBytes, { id: "personal/maker" });
@@ -386,7 +386,7 @@ describe("PluginSources", () => {
     await other.close();
   });
 
-  it("doesn't let OhMyGame's releases stand in for a plugin the app bundles", async () => {
+  it("doesn't let Manfred's releases stand in for a plugin the app bundles", async () => {
     const bytes = await zipped("ohmygame/maker", "2.0.0", { contributes: {} });
     const official = marketRelease(bytes, { id: "ohmygame/maker", version: "2.0.0", repository: "WhiteTowerAI/ohmygame-plugins" });
     const { sources, services, directory, close } = await setup({}, mirrored([official, bytes]), marketOf(official));

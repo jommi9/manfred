@@ -92,7 +92,7 @@ export class PluginMediaModelChoices {
       if (parsed) {
         if (parsed.migrated) await this.#write(JSON.stringify(parsed.state, null, 2));
         this.#state = parsed.state;
-      } else this.#unreadable = `${this.#file} isn't a file this version of OhMyGame can read.`;
+      } else this.#unreadable = `${this.#file} isn't a file this version of Manfred can read.`;
     })();
     return this.#loading;
   }

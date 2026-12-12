@@ -1985,7 +1985,7 @@ describe("checkpoints in the project shell", () => {
     };
 
     expect(publishDialog).not.toHaveBeenCalledWith("open");
-    await menuItem("Publish to the OhMyGame community");
+    await menuItem("Publish to the Manfred community");
     expect(publishDialog).toHaveBeenLastCalledWith("open");
 
     // A story's or other editor's pending save finishes before the build reads the files.
@@ -1999,7 +1999,7 @@ describe("checkpoints in the project shell", () => {
       expect(built()).toHaveLength(0);
       await click("Publish");
       const publishItem = [...document.querySelectorAll<HTMLButtonElement>(".ui-menu-item")]
-        .find((item) => item.textContent?.includes("Publish to the OhMyGame community"))!;
+        .find((item) => item.textContent?.includes("Publish to the Manfred community"))!;
       expect(publishItem.disabled).toBe(true);
       await act(async () => saved());
       await settle();

@@ -329,7 +329,7 @@ it("refuses tools outside the public list and those the project does not have", 
   });
   expect(await call(session, "game_use")).toMatchObject({
     isError: true,
-    text: "Tool game_use is not available for project game (web-game). It needs the OhMyGame desktop app and a project with a game preview.",
+    text: "Tool game_use is not available for project game (web-game). It needs the Manfred desktop app and a project with a game preview.",
   });
   expect(
     await call(session, "open_project", { project: "missing" }),

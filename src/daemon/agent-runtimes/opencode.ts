@@ -309,7 +309,7 @@ export class OpenCodeDriver implements NativeDriver {
     } else {
       const created = record(
         await this.#api("POST", "/session", {
-          title: "OhMyGame",
+          title: "Manfred",
           location: { directory: this.context.workspacePath },
         }),
       );
@@ -633,7 +633,7 @@ export class OpenCodeDriver implements NativeDriver {
             record(record(entry)?.status)?.status === "connected",
         )
       )
-        throw new Error("OpenCode could not connect OhMyGame's tool bridge");
+        throw new Error("OpenCode could not connect Manfred's tool bridge");
       turn.signal.throwIfAborted();
     } catch (cause) {
       bridge.revoke();

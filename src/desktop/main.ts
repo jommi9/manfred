@@ -70,7 +70,7 @@ const mainLog = new RotatingLogFile({ directory: logDirectory, name: "main", red
 const daemonLog = new RotatingLogFile({ directory: logDirectory, name: "daemon", redact: redactLog });
 recordConsole(mainLog);
 recordUncaughtErrors(mainLog);
-mainLog.line(`OhMyGame ${app.getVersion()} starting on ${process.platform} ${process.arch}`);
+mainLog.line(`Manfred ${app.getVersion()} starting on ${process.platform} ${process.arch}`);
 const lowMemoryFile = path.join(app.getPath("userData"), LOW_MEMORY_PREFERENCE_FILE);
 const lowMemory = resolveLowMemoryLaunch(lowMemoryFile);
 if (lowMemory.active) {
@@ -91,7 +91,7 @@ let menuLabels: Record<string, string> = {};
 function refreshTrayMenu(): void {
   if (!backgroundTray || backgroundTray.isDestroyed()) return;
   backgroundTray.setContextMenu(Menu.buildFromTemplate([
-    { label: menuLabels.openApp ?? "Open OhMyGame", click: () => { void showMainWindow(); } },
+    { label: menuLabels.openApp ?? "Open Manfred", click: () => { void showMainWindow(); } },
     { label: menuLabels.quit ?? "Exit", click: () => app.quit() },
   ]));
 }
@@ -104,7 +104,7 @@ async function createBackgroundTray(): Promise<Tray> {
   badgedTrayIcon = undefined;
   const tray = new Tray(icon);
   try {
-    tray.setToolTip("OhMyGame");
+    tray.setToolTip("Manfred");
     tray.on("click", () => { void showMainWindow(); });
     backgroundTray = tray;
     refreshTrayMenu();
@@ -126,7 +126,7 @@ async function showMainWindow(): Promise<void> {
     mainWindow?.focus();
   } catch (cause) {
     console.error(cause);
-    dialog.showErrorBox("OhMyGame could not open a window", cause instanceof Error ? cause.message : String(cause));
+    dialog.showErrorBox("Manfred could not open a window", cause instanceof Error ? cause.message : String(cause));
   }
 }
 /** The account service published games sign in with, from the daemon's environment. */
@@ -304,7 +304,7 @@ function updateBadges(): void {
   if (!backgroundTray || backgroundTray.isDestroyed() || !trayIcon) return;
   if (!badgeCount()) {
     backgroundTray.setImage(trayIcon);
-    backgroundTray.setToolTip("OhMyGame");
+    backgroundTray.setToolTip("Manfred");
     return;
   }
   if (!badgedTrayIcon) {
@@ -312,7 +312,7 @@ function updateBadges(): void {
     badgedTrayIcon = nativeImage.createFromBitmap(trayBadgeBitmap(trayIcon.toBitmap(), size), size);
   }
   backgroundTray.setImage(badgedTrayIcon);
-  backgroundTray.setToolTip(`OhMyGame (${badgeDescription()})`);
+  backgroundTray.setToolTip(`Manfred (${badgeDescription()})`);
 }
 
 /** Windows has no count on taskbar buttons, so a dot on the main window's button marks that something waits. */
@@ -1015,7 +1015,7 @@ try {
     entry: path.join(moduleDirectory, "external-mcp-main.js"),
     dataDirectory,
     ...(app.isPackaged ? {} : { appPath: repositoryRoot }),
-  }).catch((error) => { console.warn("Could not install the OhMyGame MCP launcher", error); return undefined; });
+  }).catch((error) => { console.warn("Could not install the Manfred MCP launcher", error); return undefined; });
   clearExternalMcpApp = await markExternalMcpApp(dataDirectory).catch(() => undefined);
   daemon = new DaemonSupervisor({
     // `--safe-mode` starts with no plugins running, for a plugin that breaks the app.
@@ -1090,7 +1090,7 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   console.error(error);
-  if (app.isReady()) dialog.showErrorBox("OhMyGame could not start", message);
+  if (app.isReady()) dialog.showErrorBox("Manfred could not start", message);
   await stopServices();
   app.exit(1);
 }

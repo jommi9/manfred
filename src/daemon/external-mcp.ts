@@ -62,9 +62,9 @@ const JOB_TOOLS = new Set<string>([
 
 /** Why a public tool can be missing from a project's tools. */
 const UNAVAILABLE_HINTS: Record<string, string> = {
-  browser_use: "It needs this project open in the OhMyGame desktop app.",
+  browser_use: "It needs this project open in the Manfred desktop app.",
   game_use:
-    "It needs the OhMyGame desktop app and a project with a game preview.",
+    "It needs the Manfred desktop app and a project with a game preview.",
 };
 
 /** Below Codex's default 60-second MCP tool timeout. */
@@ -73,8 +73,8 @@ const SESSION_IDLE_MS = 6 * 60 * 60_000;
 const FINISHED_JOB_RETENTION_MS = 6 * 60 * 60_000;
 
 const INSTRUCTIONS = [
-  "OhMyGame's tools for game projects: image, video, 3D and audio generation with the person's configured providers, the Design and Asset Canvas, and playtesting the game in a real window.",
-  "Every tool except list_projects and open_project acts on one OhMyGame project. Working in a project folder selects it; otherwise call list_projects and open_project.",
+  "Manfred's tools for game projects: image, video, 3D and audio generation with the person's configured providers, the Design and Asset Canvas, and playtesting the game in a real window.",
+  "Every tool except list_projects and open_project acts on one Manfred project. Working in a project folder selects it; otherwise call list_projects and open_project.",
   `Call ${MEDIA_MODEL_QUERY} when you need to know the selected project’s effective model or its capabilities.`,
   "Generation tools return their result when it is ready within about 45 seconds; otherwise they return a jobId. Call wait_job with it until the job finishes, and do not start the same generation again.",
   "Generated files are saved in the project workspace and its asset library; results name each file's workspace-relative path. Read them with your own file tools.",
@@ -84,7 +84,7 @@ const OWN_TOOLS: BridgeTool[] = [
   {
     name: "list_projects",
     description:
-      "List OhMyGame projects with their ID, name, type and workspace folder, and which one this session uses.",
+      "List Manfred projects with their ID, name, type and workspace folder, and which one this session uses.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -94,7 +94,7 @@ const OWN_TOOLS: BridgeTool[] = [
   {
     name: "open_project",
     description:
-      "Use an OhMyGame project for the rest of this session, chosen by its ID or by a folder inside its workspace.",
+      "Use an Manfred project for the rest of this session, chosen by its ID or by a folder inside its workspace.",
     inputSchema: {
       type: "object",
       properties: {
@@ -280,7 +280,7 @@ export class ExternalMcpService {
     if (!this.#token || !matchesBearerToken(request.authorization, this.#token))
       return {
         status: 401,
-        body: { error: "Unknown or revoked OhMyGame token" },
+        body: { error: "Unknown or revoked Manfred token" },
       };
     this.#prune();
     const messages = Array.isArray(request.body)
@@ -623,7 +623,7 @@ export class ExternalMcpService {
             : undefined);
         if (!project)
           return failure(
-            `No OhMyGame project has the ID or contains the folder ${value}. Call list_projects to see them.`,
+            `No Manfred project has the ID or contains the folder ${value}. Call list_projects to see them.`,
           );
         session.explicit = true;
         await this.#bind(session, project.id);
@@ -689,7 +689,7 @@ export class ExternalMcpService {
       typeof input.jobId === "string" ? this.#jobs.get(input.jobId) : undefined;
     if (!job)
       return failure(
-        "Generation job not found. Jobs end when OhMyGame closes.",
+        "Generation job not found. Jobs end when Manfred closes.",
       );
     if (name === "cancel_job" && job.status === "running") {
       job.status = "cancelled";
@@ -791,7 +791,7 @@ function jobSchema(
 }
 
 function noProject(): string {
-  return "No OhMyGame project is selected. Work in a project folder, or call list_projects and open_project.";
+  return "No Manfred project is selected. Work in a project folder, or call list_projects and open_project.";
 }
 
 function json(value: unknown): { result: NativeToolResult; isError: boolean } {

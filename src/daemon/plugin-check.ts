@@ -147,7 +147,7 @@ export async function checkPlugin(root: string, options: PluginCheckOptions): Pr
   const loaded = new Map<string, string>();
   for (const { file, text } of page) for (const major of majorsIn(file, text)) if (!loaded.has(major)) loaded.set(major, file);
   for (const [major, file] of loaded) {
-    if (!majors.has(major)) add("error", file, `Page components ${major} aren't served by this version of OhMyGame`);
+    if (!majors.has(major)) add("error", file, `Page components ${major} aren't served by this version of Manfred`);
     else if (PLUGIN_UI_PREVIEW_MAJORS.has(major)) {
       if (manifest.ui?.preview) add("warning", file, `Page components ${major} are in preview: they can change between releases, and a featured plugin can't use them`);
       else add("error", file, `Page components ${major} are in preview, so they load only with "ui": { "preview": true }`);
@@ -253,7 +253,7 @@ async function npmFindings(root: string, id: string, version: string): Promise<P
   const findings: PluginCheckFinding[] = [];
   const publisher = id.split("/")[0]!;
   // OhMyGame's own publisher is fine on npm, which only lets its organization publish to `@ohmygame`.
-  if (publisher === PERSONAL_PUBLISHER) findings.push({ level: "error", file: ".ohmygame-plugin/plugin.json", message: `The publisher ${publisher} is kept for OhMyGame, so a package can't use it; use your GitHub name, lowercased` });
+  if (publisher === PERSONAL_PUBLISHER) findings.push({ level: "error", file: ".ohmygame-plugin/plugin.json", message: `The publisher ${publisher} is kept for Manfred, so a package can't use it; use your GitHub name, lowercased` });
   const allowed = typeof pkg.name === "string" ? npmPackagePluginIds(pkg.name) : undefined;
   if (!allowed) findings.push({ level: "error", file: "package.json", message: `The package's name must be scoped by the plugin's publisher: @${id}` });
   else if (!allowed.includes(id)) findings.push({ level: "error", file: "package.json", message: `${String(pkg.name)} can only hold the plugin ${allowed.at(-1)}, not ${id}; name it @${id}` });

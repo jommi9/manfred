@@ -293,7 +293,7 @@ export class ClaudeCodeDriver implements NativeDriver {
         JSON.stringify({
           name: SESSION_PLUGIN,
           version: "1.0.0",
-          description: "OhMyGame Skills for this project",
+          description: "Manfred Skills for this project",
         }),
       );
       // Its folder is a working directory too, so reading a Skill's files is not
@@ -813,7 +813,7 @@ const HIDDEN_TOOLS = new Set(["ToolSearch"]);
 
 const PRE_TOOL_HOOK = "ohmygame-pre-tool";
 /** What a sealed turn answers a tool of Claude Code's own, should one still be offered. */
-const SEALED_DENIAL = "Only the tools OhMyGame provides are available here.";
+const SEALED_DENIAL = "Only the tools Manfred provides are available here.";
 
 /** A mode the person may choose, or plan mode, which planning turns use. */
 type ClaudePermissionMode =

@@ -148,7 +148,7 @@ export class ArtifactBuilder {
       // registers the same rooms with OhMyGame's game service once the game has its ID.
       const register: MultiplayerManifestConfig | undefined = purpose === "publish" && !multiplayer ? await localDeployment(source, declared) : undefined;
       if (register && !this.#gameServiceUrl)
-        throw new PublishError("Publishing a multiplayer game needs OhMyGame's game service. Set OHMYGAME_GAME_SERVICE_URL.");
+        throw new PublishError("Publishing a multiplayer game needs Manfred's game service. Set OHMYGAME_GAME_SERVICE_URL.");
       // An export may name the local service; it is still checked to match what the game declares.
       const configured = register ? undefined : await readMultiplayerConfig(source, multiplayer, declared, purpose !== "publish");
       if (configured && purpose !== "export") {
@@ -163,7 +163,7 @@ export class ArtifactBuilder {
       const folder = async (gameId?: string, publication: { accessToken?: string } = {}) => {
         const manifestUpdates = { ...updates };
         if (register) {
-          if (!gameId || !publication.accessToken) throw new PublishError("Publishing a multiplayer game needs its OhMyGame game and the publisher's sign-in.");
+          if (!gameId || !publication.accessToken) throw new PublishError("Publishing a multiplayer game needs its Manfred game and the publisher's sign-in.");
           manifestUpdates.multiplayer = await registerDeployment(this.#gameServiceUrl!, gameId, publication.accessToken, register);
         }
         if (sdk && this.#gameServiceUrl && gameId) manifestUpdates.cloud = { serverUrl: this.#gameServiceUrl, gameId } satisfies CloudConfig;
@@ -275,14 +275,14 @@ async function registerDeployment(serverUrl: string, gameId: string, accessToken
       signal: AbortSignal.timeout(15_000),
     });
   } catch (cause) {
-    throw new PublishError(`OhMyGame's game service could not be reached to register the game's rooms: ${cause instanceof Error ? cause.message : String(cause)}`, 502);
+    throw new PublishError(`Manfred's game service could not be reached to register the game's rooms: ${cause instanceof Error ? cause.message : String(cause)}`, 502);
   }
   const value: unknown = await response.json().catch(() => undefined);
   if (!response.ok)
-    throw new PublishError(`OhMyGame's game service refused the game's rooms: ${isRecord(value) && typeof value.error === "string" ? value.error : `HTTP ${response.status}`}`, 502);
+    throw new PublishError(`Manfred's game service refused the game's rooms: ${isRecord(value) && typeof value.error === "string" ? value.error : `HTTP ${response.status}`}`, 502);
   if (!isMultiplayerManifestConfig(value) || value.gameId !== gameId || value.serverUrl.replace(/\/$/, "") !== serverUrl.replace(/\/$/, "") ||
       value.adapterId !== adapterId || value.mode !== mode || value.maxClients !== maxClients || value.roomPolicy !== roomPolicy || value.tickMs !== tickMs)
-    throw new PublishError("OhMyGame's game service answered with a different deployment.", 502);
+    throw new PublishError("Manfred's game service answered with a different deployment.", 502);
   return value;
 }
 

@@ -5,17 +5,16 @@
 export const APP_NAME = "Manfred";
 /** The built-in agent, which upstream's text calls "OhMyGame's own agent". */
 export const AGENT_NAME = "Aineko";
+/** Whether the sidebar offers upstream's account sign-in. Off for now: nothing in this fork's loop needs it. */
+export const SHOW_SIGN_IN = false;
 
-/** The account, cloud, community and plugin market are still upstream's services, under their own name. */
-const UPSTREAM_SERVICE = /^(?: Cloud| account| community| mirror| creator|['’]s own (?:plugins|index)| ?(?:账号|账户|社区|镜像|创作者))/;
 const UPSTREAM_AGENT = /OhMyGame(?:['’]s (?:own )?agent| 内置的 agent| 的 agent)/g;
-/** Messages about the name a coding agent is told, which really is upstream's. */
+/** Messages about the name a coding agent is told, which really is upstream's ("ohmygame"). */
 const UPSTREAM_KEY = /^identifyAsOhMyGame/;
 
-/** A sentence written about upstream, as this fork shows it. */
+/** A sentence written about upstream, as this fork shows it: every OhMyGame, its account and cloud included, reads Manfred. */
 export function branded(text: string): string {
-  return text.replace(UPSTREAM_AGENT, AGENT_NAME).replace(/OhMyGame/g, (name, offset: number) =>
-    UPSTREAM_SERVICE.test(text.slice(offset + name.length)) ? name : APP_NAME);
+  return text.replace(UPSTREAM_AGENT, AGENT_NAME).replace(/OhMyGame/g, APP_NAME);
 }
 
 /** Every message of a locale, with its structure and keys kept. */

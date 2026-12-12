@@ -863,7 +863,7 @@ export class PluginServices {
    * `locale`); and the plugin's secrets are redacted, from failures too.
    */
   async testMcpServer(id: string, serverId: string, locale: PluginLocale, probe: (name: string, definition: McpServerDefinition) => Promise<PluginMcpResult>): Promise<PluginMcpResult> {
-    if (this.safeMode) throw new Error("Plugins stay off in safe mode. Restart OhMyGame normally to test this.");
+    if (this.safeMode) throw new Error("Plugins stay off in safe mode. Restart Manfred normally to test this.");
     const entry = await this.settingsPlugin(id);
     if (!entry) throw new Error("Turn this plugin on in a project and allow what it asks for, then test it");
     const server = entry.manifest.contributes?.mcpServers?.find((item) => item.id === serverId);
@@ -894,7 +894,7 @@ export class PluginServices {
   async draftMcpServer(root: string, serverId: string, { withSaved }: { withSaved: boolean }): Promise<{ definition?: McpServerDefinition; problem?: string; secrets: string[] }> {
     await this.ready();
     // Trying it starts the server's command, which safe mode doesn't run.
-    if (this.safeMode) throw new Error("Plugins stay off in safe mode. Restart OhMyGame normally to test this.");
+    if (this.safeMode) throw new Error("Plugins stay off in safe mode. Restart Manfred normally to test this.");
     const checked = await indexPluginPackage(root);
     if (!checked.ok) throw new Error("Prepare a valid draft before testing");
     const server = checked.entry.manifest.contributes?.mcpServers?.find((item) => item.id === serverId);
@@ -1437,7 +1437,7 @@ export class PluginServices {
   /** Starts a plugin again after it stopped from crashing too often. */
   async restart(id: string): Promise<void> {
     await this.ready();
-    if (this.safeMode) throw new Error("Plugins stay off in safe mode. Restart OhMyGame normally to turn one on.");
+    if (this.safeMode) throw new Error("Plugins stay off in safe mode. Restart Manfred normally to turn one on.");
     this.native.release(id);
     await this.changed();
   }

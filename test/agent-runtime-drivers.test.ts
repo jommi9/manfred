@@ -520,7 +520,7 @@ describe("Claude Code adapter", () => {
     expect(clis[0]!.env).not.toHaveProperty("npm_config_cache");
   });
 
-  it("runs sealed with only OhMyGame's tools, its instructions as the system prompt", async () => {
+  it("runs sealed with only Manfred's tools, its instructions as the system prompt", async () => {
     const skill = await mkdtemp(path.join(tmpdir(), "ohmygame-skill-"));
     cleanup.push(() => rm(skill, { recursive: true, force: true }));
     await writeFile(path.join(skill, "SKILL.md"), "---\nname: fixture\n---\n");
@@ -568,7 +568,7 @@ describe("Claude Code adapter", () => {
       () => "allow",
       sealed,
     );
-    expect(asked.answer).toEqual({ behavior: "deny", message: expect.stringContaining("Only the tools OhMyGame provides") });
+    expect(asked.answer).toEqual({ behavior: "deny", message: expect.stringContaining("Only the tools Manfred provides") });
     expect(asked.asked).toEqual([]);
     expect((await claudeRequest(hook("mcp__ohmygame__echo_tool"), false, () => "allow", sealed)).answer).toEqual({});
   });
@@ -925,7 +925,7 @@ describe("Claude Code adapter", () => {
     }
     expect(clis).toEqual([]);
   });
-  it("streams a turn, answers OhMyGame's tools over its pipe and asks what Claude Code asks", async () => {
+  it("streams a turn, answers Manfred's tools over its pipe and asks what Claude Code asks", async () => {
     const pending = new Map<
       string,
       (response: Record<string, unknown>) => void
@@ -1733,7 +1733,7 @@ describe("Codex adapter", () => {
     expect(methods).not.toContain("turn/start");
   });
 
-  it("registers every OhMyGame tool when a thread starts in planning, so later turns can use them", async () => {
+  it("registers every Manfred tool when a thread starts in planning, so later turns can use them", async () => {
     const threads: Array<Record<string, unknown>> = [];
     fakeCli((message, cli) => {
       if (typeof message.method !== "string" || message.id === undefined)
@@ -1995,7 +1995,7 @@ describe("Codex adapter", () => {
     expect(methods).not.toContain("thread/start");
   });
 
-  it("leaves out an external OhMyGame connection from the person's own configuration", async () => {
+  it("leaves out an external Manfred connection from the person's own configuration", async () => {
     let config: Record<string, unknown> = {};
     fakeCli((message, cli) => {
       if (typeof message.method !== "string" || message.id === undefined)
@@ -3027,7 +3027,7 @@ describe("OpenCode adapter", () => {
     expect(f.clis[0]!.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBeUndefined();
   });
 
-  it("resumes a v2 session, replaces OhMyGame's former rules, compacts it and reports terminal failures", async () => {
+  it("resumes a v2 session, replaces Manfred's former rules, compacts it and reports terminal failures", async () => {
     const f = await openCodeFixture({ resume: "opencode-v2:ses_1" });
     const recorded = recordingSink();
     f.onPrompt(() =>
@@ -3082,7 +3082,7 @@ describe("OpenCode adapter", () => {
     expect(f.sent.filter((r) => r.method === "PATCH")).toHaveLength(3);
   });
 
-  it("runs a sealed turn as an agent of its own with only OhMyGame's tools", async () => {
+  it("runs a sealed turn as an agent of its own with only Manfred's tools", async () => {
     const f = await openCodeFixture({ sealed: { ephemeral: true }, permissionMode: "allow" });
     const recorded = recordingSink(() => "allow");
     f.onPrompt(() => {
@@ -3422,7 +3422,7 @@ describe("ACP adapter", () => {
     expect(clis.at(-1)!.exited).toBe(true);
   });
 
-  it("streams a turn, asks what the agent asks and shows OhMyGame's tools with their results", async () => {
+  it("streams a turn, asks what the agent asks and shows Manfred's tools with their results", async () => {
     let handlers: HttpBridgeHandlers | undefined;
     const { received } = acpAgent({
       prompt: async ({ update, ask, reply }) => {
@@ -3642,7 +3642,7 @@ describe("ACP adapter", () => {
       "Project instructions",
     );
     expect(JSON.stringify(received.find((message) => message.method === "session/prompt"))).toContain(
-      "These instructions replace any OhMyGame instructions given earlier in this session.",
+      "These instructions replace any Manfred instructions given earlier in this session.",
     );
     // This process staged the Skills in its own folder, so the continued session hears where.
     expect(JSON.stringify(received.find((message) => message.method === "session/prompt"))).toContain(

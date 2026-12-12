@@ -109,7 +109,7 @@ function createPadLoader(root: HTMLElement, canvas: HTMLCanvasElement) {
     context.globalAlpha = ease(clamp((elapsed - 0.5) / 0.4)) * (1 - leaving);
     context.font = `600 24px ${fontFamily}`;
     context.textAlign = "center";
-    context.fillText("OhMyGame", width / 2, nameY);
+    context.fillText("Manfred", width / 2, nameY);
     context.globalAlpha = 1;
   };
 

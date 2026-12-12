@@ -63,10 +63,10 @@ export class PluginPageTools {
   call(call: PageToolCall): Promise<unknown> {
     if (call.signal?.aborted) return Promise.reject(new PageToolError("Cancelled", 409));
     if (!this.options.windows(call.projectId))
-      return Promise.reject(new PageToolError(`${call.plugin}'s ${call.tool} runs in its panel, so the project must be open in OhMyGame. Ask the person to open it.`, 409));
+      return Promise.reject(new PageToolError(`${call.plugin}'s ${call.tool} runs in its panel, so the project must be open in Manfred. Ask the person to open it.`, 409));
     return this.#claims.request(call.projectId, call, {
       startMs: PAGE_TOOL_START_MS,
-      unclaimed: `No window of OhMyGame took ${call.plugin}'s ${call.tool}. The project may not be showing there.`,
+      unclaimed: `No window of Manfred took ${call.plugin}'s ${call.tool}. The project may not be showing there.`,
       ...(call.signal ? { signal: call.signal } : {}),
       publish: (request, expires) => this.options.publish(call.projectId, "plugin.page.tool", {
         request,

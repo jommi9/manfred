@@ -68,7 +68,7 @@ Canvas files are the source of truth in both Design and Asset Canvas. Use normal
 `;
 const CANVAS_README = `# Canvas workspace
 
-The canvas edits ordinary project files. Documents are Markdown, and media files are ordinary project files: OhMyGame keeps the media it generates or copies in under .ohmygame/media/. Other files imported on the canvas are kept beside that media, under files/, and shown as file nodes.
+The canvas edits ordinary project files. Documents are Markdown, and media files are ordinary project files: Manfred keeps the media it generates or copies in under .ohmygame/media/. Other files imported on the canvas are kept beside that media, under files/, and shown as file nodes.
 
 | File | Content |
 | --- | --- |
@@ -109,7 +109,7 @@ async function ensureCanvasIndex(workspace: string): Promise<CanvasWorkspaceInde
   for (const legacy of [["design", "index.json"], ["editor", "layout.json"]]) {
     if (legacy[0] === "editor" && !(await present(path.join(workspace, "canvas.json")))) continue;
     if (!(await present(path.join(workspace, ...legacy)))) continue;
-    throw new CanvasError("This project's Canvas is in the format from before beta.2 (design/ or canvas.json), which this version doesn't open. Its files are unchanged. To move them to canvas/, stop OhMyGame and run scripts/migrate-canvas-workspaces.ts from the source of OhMyGame v0.0.0-beta.5.5 against its data directory.", 409);
+    throw new CanvasError("This project's Canvas is in the format from before beta.2 (design/ or canvas.json), which this version doesn't open. Its files are unchanged. To move them to canvas/, stop Manfred and run scripts/migrate-canvas-workspaces.ts from the source of Manfred v0.0.0-beta.5.5 against its data directory.", 409);
   }
   try {
     await lstat(path.join(workspace, "canvas"));

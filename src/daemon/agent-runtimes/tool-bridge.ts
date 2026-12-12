@@ -169,7 +169,7 @@ export class ToolBridge {
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: BRIDGE_SERVER_NAME, version: "1" },
             instructions:
-              "OhMyGame's tools for this game project: canvas checks, image, video, 3D and audio generation, game playtesting and plugin services. Use them instead of writing your own replacements.",
+              "Manfred's tools for this game project: canvas checks, image, video, 3D and audio generation, game playtesting and plugin services. Use them instead of writing your own replacements.",
           },
         };
       case "ping":

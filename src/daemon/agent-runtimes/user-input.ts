@@ -18,7 +18,7 @@ export function nativeQuestions(
       throw new Error("The agent sent an invalid question");
     if (question.isSecret === true)
       throw new Error(
-        "Secret input is not supported in OhMyGame chat. Use the service's sign-in or settings page instead.",
+        "Secret input is not supported in Manfred chat. Use the service's sign-in or settings page instead.",
       );
     const id = runtime === "codex" ? question.id : String(index);
     if (typeof id !== "string" || !id.trim() || id.length > 80)

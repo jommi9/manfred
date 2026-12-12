@@ -217,7 +217,7 @@ export class PluginValues {
     return this.writes.run(this, async () => {
       // Uninstall preserves unknown data; decide after any queued load.
       if (this.#unreadable && skipUnreadable) return;
-      if (this.#unreadable) throw new PluginConfigurationError("Plugin settings are unreadable (saved by a newer OhMyGame or damaged); fix or update the file before changing settings");
+      if (this.#unreadable) throw new PluginConfigurationError("Plugin settings are unreadable (saved by a newer Manfred or damaged); fix or update the file before changing settings");
       const values = change(this.#values);
       await mkdir(path.dirname(this.file), { recursive: true });
       const temporary = `${this.file}.${process.pid}.tmp`;

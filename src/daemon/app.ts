@@ -1231,7 +1231,7 @@ export function createApp(options: AppOptions = {}) {
       if (!(await pluginServices.panels(project.workspacePath)).some((item) => item.plugin === plugin && item.id === request.panel))
         throw new Error(`${plugin}'s panel ${request.panel} isn't shown in this project: its \`when\` may hide it here`);
       signal.throwIfAborted();
-      if (!openStreams.get(project.id)) throw new Error("The project isn't open in OhMyGame, so its panels can't show. Ask the person to open it.");
+      if (!openStreams.get(project.id)) throw new Error("The project isn't open in Manfred, so its panels can't show. Ask the person to open it.");
       // Only for a moment: a window that reconnects later shouldn't bring it forward again.
       events.publish(project.id, "plugin.panel.open", {
         plugin, panel: request.panel, expires: Date.now() + 15_000, ...(request.state !== undefined ? { state: request.state } : {}),
@@ -1685,7 +1685,7 @@ export function createApp(options: AppOptions = {}) {
   });
   pluginServices.servePageTools(async (entry, tool, call) => {
     const project = await projectAtFolder(call.folder);
-    if (!project) throw new PageToolError(`${entry.id}'s ${tool.name} runs in its panel, and this folder isn't a project in OhMyGame`, 409);
+    if (!project) throw new PageToolError(`${entry.id}'s ${tool.name} runs in its panel, and this folder isn't a project in Manfred`, 409);
     return pageTools.call({
       projectId: project.id,
       plugin: entry.id,
@@ -2055,7 +2055,7 @@ export function createApp(options: AppOptions = {}) {
     prepare: async (project, conversation) => {
       const selected = await conversations.model(project, conversation);
       if (selected && !modelProviderEnabled(selected.provider)) throw new Error(unusableProviderError(selected.provider));
-      if (!selected && !agents.sessionRuntime(project.id, conversation.summary.id) && !await startConversationOnDefault(project, conversation)) throw new Error("Choose a model in OhMyGame first");
+      if (!selected && !agents.sessionRuntime(project.id, conversation.summary.id) && !await startConversationOnDefault(project, conversation)) throw new Error("Choose a model in Manfred first");
       if (project.pluginType) {
         const ready = await pluginServices.projectReady(project.workspacePath, project.pluginType.id, "en");
         if (!ready.ready) throw new Error(ready.message ?? "Finish setting up this project in its panel first");
@@ -2145,7 +2145,7 @@ export function createApp(options: AppOptions = {}) {
         displayName: text(entry.manifest.displayName),
         description: text(entry.manifest.description),
         marketplaceId: publisher,
-        marketplaceDisplayName: publisher === "ohmygame" ? "OhMyGame" : publisher,
+        marketplaceDisplayName: publisher === "ohmygame" ? "Manfred" : publisher,
         ...(icon ? { icon: { type: "asset" as const, path: icon }, iconRevision: entry.digest } : {}),
         ...(appliesTo ? { appliesTo, projectTypes: PROJECT_TYPE_IDS.filter((type) => pluginAppliesTo(appliesTo, type)) } : {}),
         ...(on ? {} : { off: true as const, ...(missing.length ? { asks: missing } : {}) }),
@@ -2529,7 +2529,7 @@ export function createApp(options: AppOptions = {}) {
   }, async (request, reply) => {
     await pluginServices.ready();
     const entry = pluginServices.index.get(`${request.params.publisher}/${request.params.name}`, request.params.version);
-    if (entry && bundledPluginEntry(entry.root)) return reply.code(409).send({ error: "A plugin that ships with OhMyGame can only be turned off" });
+    if (entry && bundledPluginEntry(entry.root)) return reply.code(409).send({ error: "A plugin that ships with Manfred can only be turned off" });
     const id = `${request.params.publisher}/${request.params.name}`;
     // A version the person removed doesn't come back by itself, even the last one, which they may add an older one of again.
     // A file of them that can't be read already stops updates by themselves, so removing goes ahead.
@@ -5848,7 +5848,7 @@ export function createApp(options: AppOptions = {}) {
     async (request, reply) => {
       const project = projects.get(request.params.projectId);
       if (!project) return reply.code(404).send({ error: "Project not found" });
-      if (project.pluginType?.preview === "native") return reply.code(409).send({ error: "This project runs outside OhMyGame. Follow its plugin's publishing workflow." });
+      if (project.pluginType?.preview === "native") return reply.code(409).send({ error: "This project runs outside Manfred. Follow its plugin's publishing workflow." });
       if (!localPublisher && request.body.accessToken === LOCAL_DEBUG_ACCESS_TOKEN) {
         return reply.code(401).send({ error: "Local debug sign-in is unavailable outside local development" });
       }

@@ -36,7 +36,7 @@ export interface AgentNotificationPreferences {
 export const DEFAULT_AGENT_NOTIFICATION_PREFERENCES: AgentNotificationPreferences = {
   enabled: true,
   text: {
-    fallbackTitle: "OhMyGame",
+    fallbackTitle: "Manfred",
     approval: "Waiting for your approval",
     question: "Has a question for you",
     plan: "A plan is ready for your review",

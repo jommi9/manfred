@@ -52,7 +52,7 @@ describe("plugin page tools", () => {
 
   it("fails at once when no window of the project is open", async () => {
     const { published, call } = broker(0);
-    await expect(call()).rejects.toThrow(/project must be open in OhMyGame/);
+    await expect(call()).rejects.toThrow(/project must be open in Manfred/);
     expect(published).toEqual([]);
   });
 
@@ -62,7 +62,7 @@ describe("plugin page tools", () => {
     const untaken = call();
     const caught = untaken.catch((error: Error) => error.message);
     await vi.advanceTimersByTimeAsync(PAGE_TOOL_START_MS);
-    expect(await caught).toMatch(/No window of OhMyGame took/);
+    expect(await caught).toMatch(/No window of Manfred took/);
     expect(published.at(-1)).toEqual({ type: "plugin.page.tool.cancel", data: { request: request() } });
 
     published.length = 0;
@@ -310,7 +310,7 @@ describe("plugin page tools in the app", () => {
     // With no window, there is no page to ask.
     const closed = await app.inject({ method: "POST", url: `/projects/${project.id}/plugin-commands`, payload: { command: "acme/fx:pick" } });
     expect(closed.statusCode).toBeGreaterThanOrEqual(400);
-    expect(closed.json().error).toMatch(/must be open in OhMyGame/);
+    expect(closed.json().error).toMatch(/must be open in Manfred/);
 
     const window = await openWindow(app, project);
     try {

@@ -24,7 +24,7 @@ const ID_PART = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Why the publisher or name can't be used, or undefined. */
 export function pluginTemplateIssue(options: Pick<PluginTemplateOptions, "publisher" | "name">): string | undefined {
   if (!ID_PART.test(options.publisher)) return `${options.publisher} isn't a publisher: use lowercase letters, digits and hyphens, as in your GitHub name, lowercased`;
-  if (options.publisher === PERSONAL_PUBLISHER) return `The publisher ${options.publisher} is kept for OhMyGame; use your GitHub name, lowercased`;
+  if (options.publisher === PERSONAL_PUBLISHER) return `The publisher ${options.publisher} is kept for Manfred; use your GitHub name, lowercased`;
   if (!ID_PART.test(options.name)) return `${options.name} isn't a plugin name: use lowercase letters, digits and hyphens`;
   return undefined;
 }
@@ -109,14 +109,14 @@ document.getElementById("project").textContent = \`\${project.name} (\${project.
     strings["command.hello"] = "Say hello";
     commands.push({ id: "hello", title: "%command.hello%", run: { native: "hello", changesFiles: false } });
     files["tools/hello.input.json"] = json({ type: "object", properties: { name: { type: "string", description: "Who to greet" } }, additionalProperties: false });
-    files["native/index.mjs"] = `// Runs in OhMyGame's extension host, a Node process for each project. Only
+    files["native/index.mjs"] = `// Runs in Manfred's extension host, a Node process for each project. Only
 // the tools and commands the manifest declares can be registered.
 export function activate(context) {
   context.registerTool("hello", async (input, options) => {
     options.progress("Saying hello…");
-    return { text: \`Hello, \${input.name ?? "there"}, from \${context.project?.folder ?? "OhMyGame"}\` };
+    return { text: \`Hello, \${input.name ?? "there"}, from \${context.project?.folder ?? "Manfred"}\` };
   });
-  context.registerCommand("hello", async () => ({ text: \`Hello from \${context.project?.folder ?? "OhMyGame"}\` }));
+  context.registerCommand("hello", async () => ({ text: \`Hello from \${context.project?.folder ?? "Manfred"}\` }));
 }
 `;
   }
@@ -204,28 +204,28 @@ export function pluginReadme(options: Pick<PluginTemplateOptions, "publisher" | 
 
 ${options.description}
 
-An [OhMyGame](https://github.com/WhiteTowerAI/ohmygame) plugin, \`${id}\`.
+An [Manfred](https://github.com/WhiteTowerAI/ohmygame) plugin, \`${id}\`.
 
 ## Develop
 
 1. \`npm install\`
-2. In OhMyGame, open **Plugins › Add plugin › This computer**, choose this
+2. In Manfred, open **Plugins › Add plugin › This computer**, choose this
    folder and turn on **Develop**. The app reloads the plugin when a file
    changes, with the files a release includes.
-3. \`npm run check\` checks the package the way OhMyGame does when it's added.
+3. \`npm run check\` checks the package the way Manfred does when it's added.
 
 Translate \`locales/zh-CN.json\`; until then it repeats \`locales/en.json\`.
 
 ## Publish
 
-OhMyGame's market lists plugins released on GitHub, in a public repository
+Manfred's market lists plugins released on GitHub, in a public repository
 with the topic \`ohmygame-plugin\` owned by the user or organization whose
 name, lowercased, is the publisher \`${options.publisher}\`. For each release:
 
 1. Raise \`version\` in both \`package.json\` and
    \`.ohmygame-plugin/plugin.json\`.
-2. Publish it from OhMyGame's Plugin Builder (**Publish to GitHub**), or push
-   the tag \`v<version>\`: in a folder exported from OhMyGame,
+2. Publish it from Manfred's Plugin Builder (**Publish to GitHub**), or push
+   the tag \`v<version>\`: in a folder exported from Manfred,
    \`.github/workflows/release.yml\` packs the plugin and attaches it to the
    tag's release as a \`.zip\`, making the release if there isn't one.
 
@@ -269,13 +269,13 @@ jobs:
       - name: Attach it to the release
         run: |
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes ""
-          # A release holds one package; one published from OhMyGame has it already.
+          # A release holds one package; one published from Manfred has it already.
           if [ -z "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".zip"))')" ]; then
             gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/$PACKAGE"
           fi
 `;
 
-const MCP_SERVER = `// A local MCP server over stdio: one JSON-RPC message per line. OhMyGame
+const MCP_SERVER = `// A local MCP server over stdio: one JSON-RPC message per line. Manfred
 // starts it when an agent first needs one of its tools, and lists to agents
 // only the tools the manifest names.
 import { createInterface } from "node:readline";

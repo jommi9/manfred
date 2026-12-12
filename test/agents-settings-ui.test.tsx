@@ -226,7 +226,7 @@ it("asks for a provider when OhMyGame has no models", async () => {
   catalog = { models: [sonnet], defaultReasoningLevel: "medium" };
   await render();
   expect(row("Aineko")!.textContent).toContain(
-    "No models yet. Connect a provider in Providers.",
+    "No models yet. Connect a provider in API Providers.",
   );
 });
 

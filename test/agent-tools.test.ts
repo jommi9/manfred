@@ -812,7 +812,7 @@ describe("library_search", () => {
     expect(used).toContain("broadsword.svg is at assets/imported/broadsword.svg");
     expect(await readFile(path.join(workspacePath, "CREDITS.md"), "utf8")).toContain("- `assets/imported/broadsword.svg`: broadsword.svg by Lorc, CC BY 3.0");
     // Where nobody can be asked, as for an agent outside OhMyGame, a source's result isn't added.
-    await expect(library.use({ source: icons.id, item: "lorc/broadsword" }, { conversation: "chat", projectId: "game", workspacePath })).rejects.toThrow("needs the person's go-ahead in OhMyGame");
+    await expect(library.use({ source: icons.id, item: "lorc/broadsword" }, { conversation: "chat", projectId: "game", workspacePath })).rejects.toThrow("needs the person's go-ahead in Manfred");
     await expect(library.use({ source: "acme/off:off", item: "x" }, target)).rejects.toThrow("No Library source acme/off:off is on");
     await expect(library.use({}, target)).rejects.toThrow("Pass assetId");
   });

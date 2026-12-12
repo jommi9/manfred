@@ -46,7 +46,7 @@ describe("publish archives", () => {
     await writeFile(path.join(directory, "manifest.json"), JSON.stringify({ multiplayer: localConfig }));
     const builder = new ArtifactBuilder();
     // Public publishing registers the rooms with OhMyGame's game service, which this builder has none of.
-    await expect(builder.create(projectAt(directory))).rejects.toThrow(/needs OhMyGame's game service/);
+    await expect(builder.create(projectAt(directory))).rejects.toThrow(/needs Manfred's game service/);
     const fetchDeployment = vi.fn(async () => Response.json(localConfig));
     vi.stubGlobal("fetch", fetchDeployment);
     await expect(builder.createLocal(projectAt(directory))).resolves.toBeInstanceOf(Buffer);
@@ -67,7 +67,7 @@ describe("publish archives", () => {
     await expect(builder.build(projectAt(directory))).rejects.toThrow(/do not match/);
   });
 
-  it("uses OhMyGame's production game service for the production cloud unless told otherwise", () => {
+  it("uses Manfred's production game service for the production cloud unless told otherwise", () => {
     expect(gameServiceUrlFor({}, "https://cloud.ohmygame.ai/")).toBe(PRODUCTION_GAME_SERVICE_URL);
     // A local or test cloud never reaches production's game service by default.
     expect(gameServiceUrlFor({}, "http://127.0.0.1:43130")).toBeUndefined();
@@ -76,7 +76,7 @@ describe("publish archives", () => {
     expect(gameServiceUrlFor({ MULTIPLAYER_PUBLISH_SERVER_URL: "https://legacy.example" }, "http://127.0.0.1:43130")).toBe("https://legacy.example");
   });
 
-  it("registers a game's local rooms with OhMyGame's game service as its publisher", async () => {
+  it("registers a game's local rooms with Manfred's game service as its publisher", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "ohmygame-register-multiplayer-"));
     await writeFile(path.join(directory, "index.html"), "board");
     await writeFile(path.join(directory, "manifest.json"), JSON.stringify({ title: "Board", multiplayer: localConfig }));
@@ -144,7 +144,7 @@ describe("publish archives", () => {
     );
   });
 
-  it("adds OhMyGame sign-in to published games that have a manifest, never to local builds", async () => {
+  it("adds Manfred sign-in to published games that have a manifest, never to local builds", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "ohmygame-account-publish-"));
     await writeFile(path.join(directory, "index.html"), "game");
     const account = { issuer: "https://api.ohmygame.example" };
@@ -294,7 +294,7 @@ describe("publish archives", () => {
       .toEqual(["canvas/renderer.js", "data/canvas/level.json", "data/ohmygame.json", "index.html"]);
   });
 
-  it("reports what a game publishes and its largest files, without OhMyGame's own", async () => {
+  it("reports what a game publishes and its largest files, without Manfred's own", async () => {
     const workspacePath = await mkdtemp(path.join(tmpdir(), "ohmygame-archive-contents-"));
     const file = async (relative: string, bytes: number) => {
       await mkdir(path.dirname(path.join(workspacePath, relative)), { recursive: true });

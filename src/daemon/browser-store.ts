@@ -74,7 +74,7 @@ class VersionedFile<T> {
         this.#value = undefined;
       }
       if (this.#value === undefined)
-        this.#problem = `${this.file} isn't a file this version of OhMyGame can read.`;
+        this.#problem = `${this.file} isn't a file this version of Manfred can read.`;
     })();
     await this.#loading;
     return { value: this.#value, problem: this.#problem };

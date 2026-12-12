@@ -404,7 +404,7 @@ async function legacyStoryManifest(
     if (!(await stat(path.join(root, GRAPH_FILE))).isFile()) throw new Error();
   } catch {
     throw new ProjectArchiveError(
-      "The file is not an OhMyGame project archive.",
+      "The file is not an Manfred project archive.",
     );
   }
   return {
@@ -435,7 +435,7 @@ async function readFolderManifest(root: string): Promise<ArchiveManifest | undef
   }
   if (isRecord(value) && typeof value.version === "number" && value.version > PROJECT_SETTINGS_VERSION) {
     throw new ProjectArchiveError(
-      "This project was exported by a newer version of OhMyGame. Update OhMyGame to import it.",
+      "This project was exported by a newer version of Manfred. Update Manfred to import it.",
     );
   }
   if (!isRecord(value) || value.version !== PROJECT_SETTINGS_VERSION) {
@@ -483,7 +483,7 @@ async function readManifest(
   }
   if (!isRecord(value) || value.format !== PROJECT_ARCHIVE_FORMAT) {
     throw new ProjectArchiveError(
-      "The file is not an OhMyGame project archive.",
+      "The file is not an Manfred project archive.",
     );
   }
   if (
@@ -491,7 +491,7 @@ async function readManifest(
     value.version > PROJECT_ARCHIVE_VERSION
   ) {
     throw new ProjectArchiveError(
-      "This project was exported by a newer version of OhMyGame. Update OhMyGame to import it.",
+      "This project was exported by a newer version of Manfred. Update Manfred to import it.",
     );
   }
   if (value.version !== PROJECT_ARCHIVE_VERSION || !isRecord(value.project)) {

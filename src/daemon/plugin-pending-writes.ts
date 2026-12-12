@@ -362,14 +362,14 @@ export class PluginPendingWrites {
       throw cause;
     }
     const value = JSON.parse(text) as { version?: unknown; operations?: unknown };
-    if (value.version !== 1 || !Array.isArray(value.operations)) throw new Error(`${FILE} isn't one this version of OhMyGame can read`);
+    if (value.version !== 1 || !Array.isArray(value.operations)) throw new Error(`${FILE} isn't one this version of Manfred can read`);
     const operations = value.operations as Operation[];
     for (const operation of operations) {
       writablePath(operation.path);
       if (operation.op === "write") {
         if (!/^[0-9a-f-]+\.bin$/.test(operation.blob)) throw new Error(`${FILE} names a file it can't hold`);
         await lstat(path.join(this.#folder(project, plugin), operation.blob));
-      } else if (operation.op !== "delete") throw new Error(`${FILE} holds an operation this version of OhMyGame can't run`);
+      } else if (operation.op !== "delete") throw new Error(`${FILE} holds an operation this version of Manfred can't run`);
     }
     return operations;
   }

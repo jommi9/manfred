@@ -547,7 +547,7 @@ function Header({
           fontWeight="650"
           fill={colors.text}
         >
-          OhMyGame
+          Manfred
         </text>
       </>
     );
@@ -877,7 +877,7 @@ function Footer({
           <Logo x={x} y={y - 17} size={22} />
           <text x={x + 30} y={y} fontSize="17" fill={colors.faint}>
             <tspan fontWeight="650" fill={colors.secondary}>
-              OhMyGame
+              Manfred
             </tspan>
             {" · ohmygame.ai"}
           </text>

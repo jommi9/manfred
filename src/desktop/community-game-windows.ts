@@ -36,7 +36,7 @@ export function communityPlayUrl(value: unknown): string | undefined {
 function windowTitle(value: unknown): string {
   return typeof value === "string" && value.trim()
     ? value.trim().slice(0, 200)
-    : "OhMyGame";
+    : "Manfred";
 }
 
 export class CommunityGameWindows {

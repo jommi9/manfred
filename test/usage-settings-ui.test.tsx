@@ -118,7 +118,7 @@ it("opens a card to share that leaves project names out", async () => {
   await act(async () => share.click());
 
   const card = document.body.querySelector(".usage-share-preview svg");
-  expect(card?.textContent).toContain("OhMyGame");
+  expect(card?.textContent).toContain("Manfred");
   expect(card?.textContent).toContain("claude-opus-5-5");
   expect(card?.textContent).not.toContain("Dungeon");
   expect(
@@ -240,5 +240,5 @@ it("puts the signed-in person's name on the card unless they hide it", async () 
   await act(async () => toggle.click());
 
   expect(card().textContent).not.toContain("Ada Lovelace");
-  expect(card().textContent).toContain("OhMyGame");
+  expect(card().textContent).toContain("Manfred");
 });

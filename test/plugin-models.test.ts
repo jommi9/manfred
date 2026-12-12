@@ -332,7 +332,7 @@ describe("plugin assistant", () => {
     const [name] = await import("node:fs/promises").then((fs) => fs.readdir(path.join(directory, folder!)));
     const file = path.join(directory, folder!, name!);
     await writeFile(file, JSON.stringify({ version: 2, entries: [] }));
-    await expect(run("Hello").result).rejects.toThrow(/another version of OhMyGame/);
+    await expect(run("Hello").result).rejects.toThrow(/another version of Manfred/);
     expect(JSON.parse(await import("node:fs/promises").then((fs) => fs.readFile(file, "utf8")))).toEqual({ version: 2, entries: [] });
   });
 

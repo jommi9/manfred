@@ -193,7 +193,7 @@ export class PluginMediaProviders {
     for (const entry of await this.services.everyProject()) {
       for (const provider of entry.manifest.contributes?.providers ?? []) {
         if (!provider.media?.[kind] || !provider.apiKey || this.services.values.secret(entry, provider.apiKey) !== undefined) continue;
-        waiting.push({ provider: pluginModelProviderId(entry.id, provider.id), providerName: localizePluginString(entry, provider.title, "en"), state: "empty", setup: "api-key", message: "Add its API key in Providers." });
+        waiting.push({ provider: pluginModelProviderId(entry.id, provider.id), providerName: localizePluginString(entry, provider.title, "en"), state: "empty", setup: "api-key", message: "Add its API key in API Providers." });
       }
     }
     return waiting;

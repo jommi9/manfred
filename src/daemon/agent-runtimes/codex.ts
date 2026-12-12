@@ -1027,7 +1027,7 @@ function codexError(message: unknown): string {
 
 const READ_PROFILE = ":read-only";
 /** What a sealed thread answers a request for more than its dynamic tools. */
-const SEALED_DENIAL = "Only the tools OhMyGame provides are available here.";
+const SEALED_DENIAL = "Only the tools Manfred provides are available here.";
 
 const APPROVAL_METHODS = new Set([
   "item/commandExecution/requestApproval",

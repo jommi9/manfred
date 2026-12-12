@@ -91,7 +91,7 @@ describe("plugin media providers", () => {
 
   it("names a provider waiting for its key, for each kind it makes, so a model menu can say so", async () => {
     const waiting = (await setup(IMAGE_START, { key: undefined })).media;
-    expect(await waiting.waitingForKey("image")).toEqual([{ provider: "plugin.acme.flow.flow", providerName: "Flow", state: "empty", setup: "api-key", message: "Add its API key in Providers." }]);
+    expect(await waiting.waitingForKey("image")).toEqual([{ provider: "plugin.acme.flow.flow", providerName: "Flow", state: "empty", setup: "api-key", message: "Add its API key in API Providers." }]);
     expect(await waiting.waitingForKey("video")).toEqual([]);
     expect(await (await setup(IMAGE_START)).media.waitingForKey("image")).toEqual([]);
   });

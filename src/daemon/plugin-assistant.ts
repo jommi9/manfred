@@ -222,7 +222,7 @@ export class PluginAssistant {
     } catch {
       // Below: it isn't one this version reads.
     }
-    throw new PluginAssistantError("This panel's conversation was kept by another version of OhMyGame and can't be read here. Clear it to start a new one.", 409);
+    throw new PluginAssistantError("This panel's conversation was kept by another version of Manfred and can't be read here. Clear it to start a new one.", 409);
   }
 
   /** Keeps the newest of a conversation within its limits, starting at one of the person's messages. */

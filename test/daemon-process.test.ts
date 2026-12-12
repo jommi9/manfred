@@ -143,8 +143,8 @@ describe("desktop daemon process", () => {
       healthTimeoutMs: 2_000,
       log,
     })).rejects.toThrow("Daemon exited before becoming ready");
-    await vi.waitFor(() => expect(lines.at(-1)).toBe("OhMyGame service exited (1)"));
-    expect(lines[0]).toMatch(/^OhMyGame service starting \(pid \d+\)$/);
+    await vi.waitFor(() => expect(lines.at(-1)).toBe("Manfred service exited (1)"));
+    expect(lines[0]).toMatch(/^Manfred service starting \(pid \d+\)$/);
     expect(lines).toContain("listening on 127.0.0.1");
     expect(lines).toContain("could not read settings");
     await rm(directory, { recursive: true, force: true });
@@ -234,7 +234,7 @@ describe("desktop daemon process", () => {
     }
   });
 
-  it("passes the OhMyGame Pi agent directory to the daemon", async () => {
+  it("passes the Manfred Pi agent directory to the daemon", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "ohmygame-pi-agent-"));
     const piAgentDirectory = path.join(directory, "pi-agent");
     const piAgentFile = path.join(directory, "pi-agent-path");

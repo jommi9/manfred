@@ -241,7 +241,7 @@ async function fixture(gameName = "game") {
   };
 }
 
-it("answers the handshake and tool list itself, without starting OhMyGame", async () => {
+it("answers the handshake and tool list itself, without starting Manfred", async () => {
   const { service, requests, create, ask, starts } = await fixture();
   // A daemon that was enabled once leaves its tool list behind.
   await service.listening("http://127.0.0.1:1/external-mcp");
@@ -279,7 +279,7 @@ it("explains how to turn the feature on instead of starting the app", async () =
   expect(starts()).toBe(0);
 });
 
-it("starts OhMyGame on the first tool call and binds the folder the client works in", async () => {
+it("starts Manfred on the first tool call and binds the folder the client works in", async () => {
   const { service, game, requests, create, ask, call } = await fixture();
   await service.setEnabled(true);
   let started = 0;
@@ -319,10 +319,10 @@ it("starts OhMyGame on the first tool call and binds the folder the client works
 });
 
 it("opens the packaged macOS app through LaunchServices so it does not inherit the agent's sandbox", () => {
-  const executable = "/Applications/OhMyGame.app/Contents/MacOS/OhMyGame";
+  const executable = "/Applications/Manfred.app/Contents/MacOS/Manfred";
   expect(appStartCommand(executable, undefined, "darwin")).toEqual({
     command: "/usr/bin/open",
-    args: ["/Applications/OhMyGame.app"],
+    args: ["/Applications/Manfred.app"],
   });
   expect(
     appStartCommand(
@@ -336,9 +336,9 @@ it("opens the packaged macOS app through LaunchServices so it does not inherit t
     args: ["/repo"],
   });
   expect(
-    appStartCommand("C:\\OhMyGame\\OhMyGame.exe", undefined, "win32"),
+    appStartCommand("C:\\Manfred\\Manfred.exe", undefined, "win32"),
   ).toEqual({
-    command: "C:\\OhMyGame\\OhMyGame.exe",
+    command: "C:\\Manfred\\Manfred.exe",
     args: [],
   });
 });
@@ -374,7 +374,7 @@ it("looks for the daemon again after a dropped connection, then explains", async
   failNext(2);
   expect(await call(launcher, "canvas_check")).toEqual({
     isError: true,
-    text: "Could not reach OhMyGame (fetch failed). Open the OhMyGame app and try again.",
+    text: "Could not reach Manfred (fetch failed). Open the Manfred app and try again.",
   });
 });
 
@@ -499,13 +499,13 @@ it("writes a launcher script that keeps arguments with spaces and quotes intact"
   expect(
     await installExternalMcpLauncher({
       binDirectory: "unused",
-      executable: "C:\\OhMyGame\\OhMyGame.exe",
+      executable: "C:\\Manfred\\Manfred.exe",
       entry: "main.js",
       dataDirectory: "C:\\data",
       platform: "win32",
     }),
   ).toEqual({
-    command: "C:\\OhMyGame\\OhMyGame.exe",
+    command: "C:\\Manfred\\Manfred.exe",
     args: ["main.js", "--data-dir", "C:\\data"],
     env: { ELECTRON_RUN_AS_NODE: "1" },
   });
@@ -683,7 +683,7 @@ it("blocks project tools when the explicit project is gone and permits selecting
   await service.setEnabled(true);
   expect(await call(launcher, "generate_image")).toMatchObject({
     isError: true,
-    text: expect.stringContaining("No OhMyGame project"),
+    text: expect.stringContaining("No Manfred project"),
   });
   expect(await call(launcher, "canvas_initialize")).toMatchObject({
     isError: true,
