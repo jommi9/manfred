@@ -95,12 +95,35 @@ export interface MarketFront {
 }
 
 /**
+ * Manfred: plugins for platforms that serve only mainland China. With the
+ * ones whose listing is written in Chinese, they stay off the front page's
+ * rows unless the app is in Chinese (`chinaOnly`).
+ */
+const CHINA_ONLY_PLUGINS: ReadonlySet<string> = new Set([
+  "ohmygame/doubao-voice",
+  "ohmygame/douyin-minigame",
+  "ohmygame/feishu",
+  "ohmygame/siliconflow-cn",
+  "ohmygame/taptap",
+  "ohmygame/taptap-maker",
+  "ohmygame/wechat-minigame",
+]);
+const HAN = /\p{Script=Han}/u;
+
+/** Whether a plugin is for China's platforms, or its listing has only Chinese to show. */
+export function chinaOnly(plugin: MarketPlugin): boolean {
+  return CHINA_ONLY_PLUGINS.has(plugin.id) || HAN.test(plugin.displayName) || HAN.test(plugin.description);
+}
+
+/**
  * The market's front page, the same few rows however many plugins there are:
  * what OhMyGame features, the best by the market's score, what's new, and
  * what was updated last. Each plugin shows once, in the first row that takes
- * it. Categories are in the side list, not here.
+ * it. Categories are in the side list, not here. Outside Chinese, the rows
+ * leave out `chinaOnly` plugins; search, categories and View all still list them.
  */
-export function marketFront(plugins: readonly MarketPlugin[], now = Date.now()): MarketFront {
+export function marketFront(all: readonly MarketPlugin[], now = Date.now(), lang: string = language): MarketFront {
+  const plugins = lang === "zh-CN" ? all : all.filter((plugin) => !chinaOnly(plugin));
   const shown = new Set<string>();
   const take = (list: readonly MarketPlugin[], count: number) => {
     const picked = list.filter((plugin) => !shown.has(plugin.id)).slice(0, count);

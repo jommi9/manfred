@@ -70,7 +70,10 @@ including `@ohmygame`.
     of one kind), **New** (first published in the last 90 days) and
     **Recently updated**. Each plugin shows once, in the first row that takes
     it, and each row has **View all**. A search or filter shows one list
-    instead.
+    instead. Unless the app is in Chinese, the rows leave out plugins for
+    platforms that serve only mainland China and those whose listing is
+    written in Chinese (`chinaOnly`, a Manfred change); search, categories
+    and View all still list them.
   - Any other view is one list with its count, a **Contains** filter and an
     order: **Recommended**, **Newest**, **Recently updated** or **Name**. It shows 48 cards at a time and mounts the next 48 as the list's end scrolls into view.
   - A card is one button. It shows the plugin's icon, or its first letter,

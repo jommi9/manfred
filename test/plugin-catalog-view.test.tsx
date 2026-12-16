@@ -637,3 +637,22 @@ describe("plugin types a plugin works with", () => {
     expect(appliesToLabels(["general", "ohmygame/godot:godot-game", "godot-game", "acme/engine:level", "beta/maps:level"])).toEqual(["General Game", "Godot", "level", "level"]);
   });
 });
+
+describe("the market's front page", () => {
+  const plugin = (id: string, displayName: string, description = "Does a thing"): MarketPlugin => ({
+    id, version: "1.0.0", displayName, description, asks: [], adds: { skills: 1 }, featured: false, sourceVerified: true, repository: `https://github.com/${id}`,
+  });
+  const plugins = [
+    plugin("acme/sheets", "游戏玩法配置表 (飞书表格)"),
+    plugin("acme/agent", "Cursor Agent", "把 Cursor CLI 作为代码 agent 使用"),
+    plugin("ohmygame/wechat-minigame", "WeChat Mini Games"),
+    plugin("ohmygame/fal", "fal.ai"),
+  ];
+
+  it("leaves China's platforms and Chinese-only listings off its rows outside Chinese, and keeps them in Chinese", async () => {
+    const { marketFront } = await import("../src/renderer/plugin-catalog.js");
+    const ids = (lang: string) => marketFront(plugins, Date.now(), lang).recommended.map((item) => item.id);
+    expect(ids("en")).toEqual(["ohmygame/fal"]);
+    expect(ids("zh-CN")).toEqual(plugins.map((item) => item.id));
+  });
+});
