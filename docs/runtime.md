@@ -263,6 +263,31 @@ instructions and setup tools remain available when Web preview is disabled,
 but are omitted for known native plugin project types. Other General projects
 must choose the integration for their actual target.
 
+### The app's own Skills
+
+Besides the plugin-creator Skill, the app brings Skills of its own in `skills/<name>/`, packaged
+as the desktop app's `skills` resource (`OHMYGAME_APP_SKILLS_DIR`). At startup
+`ensureAppSkills` (`src/daemon/pi-agent.ts`) copies each into the agent folder's
+`skills/<name>/`, changing only files that differ and removing files a Skill no longer has. That
+folder reaches OhMyGame's agent and the coding agents alike. No plugin carries these Skills, so
+they are on in every project, with no switch.
+
+- `game-design` reviews a game's design or interviews the creator about it, and decides what to
+  keep, tune, cut or test next. Its `references/player-evidence.md` reads playtest notes and
+  friends' notes as evidence, writes the question for a playtest link, and compares versions
+  through tuning and uploads. The prompt routes design work and playtest notes to it. Its
+  guides and workshops are adapted from Summer Engine's MIT-licensed `game-design` skill; see
+  its `LICENSE.md`.
+- `debug-game` finds a bug's cause from the failure's own evidence (a note, the preview's
+  errors, a playthrough), gets back to the moment through real input, the game's bridge or
+  **Play from here**, and proves the fix on that moment. Its method comes from Summer Engine's
+  `debug-game` and `playtest-and-verify` skills (MIT).
+- `using-manfred` answers where something is in the editor and how to do it by hand. Keep it in
+  step with the labels it names when the editor's controls move.
+
+Every project kind's prompt routes "where is it" questions to `using-manfred`; game projects'
+prompts route bugs to `debug-game` and design work to `game-design`.
+
 The person's instructions are in `agent-instructions.json` in the data
 directory, `{ "version": 1, "text": "…" }`, at most 8,000 characters after
 trimming; blank text clears them. A file this version can't read is left as

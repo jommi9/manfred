@@ -1029,6 +1029,7 @@ try {
     pluginFrameAncestors: [useBuiltRenderer ? "file:" : rendererOrigin],
     piAgentDirectory: process.env.PI_CODING_AGENT_DIR ?? path.join(app.getPath("userData"), "pi-agent"),
     pluginUiDirectory: app.isPackaged ? path.join(process.resourcesPath, "plugin-ui") : undefined,
+    appSkillsDirectory: app.isPackaged ? path.join(process.resourcesPath, "skills") : undefined,
     preinstalledPluginsDirectory: app.isPackaged
       ? path.join(process.resourcesPath, "preinstalled-plugins")
       : path.join(repositoryRoot, ".runtime", "preinstalled-plugins"),

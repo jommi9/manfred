@@ -50,6 +50,8 @@ Two trends shape every design choice (captured 29 Nov 2026):
 | Agent-built game panels | Shipped (`d79418d9`) | Lightweight `.ohmygame/panels/<id>/` live HTML/JS tools (config boards, animation checkers, inspectors) hosted in a sandboxed side drawer with bidirectional game messaging |
 | BYOS subscription agents | Shipped (`9a0f94fc`) | Steers BYOS sign-in to vendor CLI agents (Claude Code, Codex, Antigravity) so work draws from plan limits; Antigravity auto-continue after limit reset defaults off |
 | Desktop low-memory mode | Shipped (`9a0f94fc`) | Opt-in aggressive low-memory launch profile (`--low-memory` / `OHMYGAME_LOW_MEMORY=1` / Settings switch) across Electron shell, daemon, preview, and browser views |
+| Game design skill | Built (`feat/game-design-skill`) | App-owned `skills/game-design/` (adapted from Summer Engine's MIT `game-design` skill) for design reviews and interviews, with `references/player-evidence.md` reading playtest notes and friends' notes as evidence, writing a playtest link's question, and comparing versions through tuning and uploads |
+| Debug and editor skills | Built (`feat/game-design-skill`) | App-owned `skills/debug-game/` (Summer's root-cause and proof method, rebuilt on notes, preview errors, `game_use` and **Play from here**) and `skills/using-manfred/` (where things are in the editor, by their real labels) |
 
 ## Plan (next candidates)
 

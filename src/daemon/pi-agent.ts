@@ -8,6 +8,8 @@ import { pluginCreatorSkill } from "./plugin-authoring.js";
 /** Where @ohmygame/plugin-ui is: the desktop app names it, and a checkout has it in packages/. */
 const PLUGIN_UI_DIRECTORY = process.env.OHMYGAME_PLUGIN_UI_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../packages/plugin-ui");
 let skillFiles: Promise<Record<string, string>> | undefined;
+/** The app's own Skills, such as game-design: the desktop app names the folder, and a checkout has it in skills/. */
+const APP_SKILLS_DIRECTORY = process.env.OHMYGAME_APP_SKILLS_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../skills");
 
 const pendingConfiguration = new Map<string, Promise<void>>();
 
@@ -39,6 +41,42 @@ export function ensureOhMyGamePiEnvironment(agentDir: string): Promise<void> {
 async function configure(agentDir: string): Promise<void> {
   await mkdir(agentDir, { recursive: true });
   await ensurePluginCreatorSkill(agentDir);
+  await ensureAppSkills(agentDir);
+}
+
+/**
+ * Copies each of the app's own Skills into the agent's Skills, where both
+ * Manfred's agent and the coding agents find them, and removes files a Skill
+ * no longer has. A Skill the app stops shipping stays until its folder is removed.
+ */
+export async function ensureAppSkills(agentDir: string, source = APP_SKILLS_DIRECTORY): Promise<void> {
+  const entries = await readdir(source, { withFileTypes: true }).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code === "ENOENT") return [];
+    throw cause;
+  });
+  for (const entry of entries.filter((item) => item.isDirectory())) {
+    const from = path.join(source, entry.name);
+    const to = path.join(agentDir, "skills", entry.name);
+    const files = await filesIn(from);
+    for (const file of files) {
+      const contents = await readFile(path.join(from, file), "utf8");
+      const filePath = path.join(to, file);
+      if (await readFile(filePath, "utf8").catch(() => undefined) === contents) continue;
+      await mkdir(path.dirname(filePath), { recursive: true });
+      await writeConfig(filePath, contents);
+    }
+    const kept = new Set(files);
+    await Promise.all((await filesIn(to)).filter((file) => !kept.has(file)).map((file) => rm(path.join(to, file), { force: true })));
+  }
+}
+
+/** Every file under a folder, by its path from there; none when the folder is missing. */
+async function filesIn(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code === "ENOENT") return [];
+    throw cause;
+  });
+  return entries.filter((entry) => entry.isFile()).map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)));
 }
 
 async function ensurePluginCreatorSkill(agentDir: string): Promise<void> {

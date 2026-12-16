@@ -44,6 +44,8 @@ extraResources:
     to: plugin-ui
   - from: integrations/skills
     to: integrations/skills
+  - from: skills
+    to: skills
   - from: .runtime/preinstalled-plugins
     to: preinstalled-plugins
   - from: resources/examples

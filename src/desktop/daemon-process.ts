@@ -33,6 +33,8 @@ export interface StartDaemonOptions {
   piAgentDirectory?: string;
   bundledPluginsDirectory?: string;
   pluginUiDirectory?: string;
+  /** The app's own Skills, copied into the agent's at startup. */
+  appSkillsDirectory?: string;
   preinstalledPluginsDirectory?: string;
   examplesDirectory?: string;
   /** How external agents start `ohmygame-mcp`, and the Skill they are given. */
@@ -90,6 +92,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<ManagedD
       ...(options.piAgentDirectory ? { PI_CODING_AGENT_DIR: path.resolve(options.piAgentDirectory) } : {}),
       ...(options.bundledPluginsDirectory ? { OHMYGAME_BUNDLED_PLUGINS_DIR: path.resolve(options.bundledPluginsDirectory) } : {}),
       ...(options.pluginUiDirectory ? { OHMYGAME_PLUGIN_UI_DIR: path.resolve(options.pluginUiDirectory) } : {}),
+      ...(options.appSkillsDirectory ? { OHMYGAME_APP_SKILLS_DIR: path.resolve(options.appSkillsDirectory) } : {}),
       ...(options.preinstalledPluginsDirectory ? { OHMYGAME_PREINSTALLED_PLUGINS_DIR: path.resolve(options.preinstalledPluginsDirectory) } : {}),
       ...(options.examplesDirectory ? { OHMYGAME_EXAMPLES_DIR: path.resolve(options.examplesDirectory) } : {}),
       ...(options.logDirectory ? { OHMYGAME_LOG_DIR: path.resolve(options.logDirectory) } : {}),
