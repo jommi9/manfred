@@ -16,6 +16,7 @@ describe("Manfred system prompt", () => {
       expect(text).toContain("do not revert changes you did not make");
       expect(text).toContain("relevant boards/documents before canvas, design or asset work");
       expect(text).toContain("For game implementation, also read the main document if one is selected");
+      expect(text).toContain("use using-manfred when available");
       expect(text).not.toContain("may be empty");
     }
   });
@@ -26,6 +27,9 @@ describe("Manfred system prompt", () => {
     expect(text).toContain("create and evolve browser games");
     expect(text).toContain("smallest reliable change");
     expect(text).toContain("Manfred owns the dev server");
+    expect(text).toContain("use game-design when available");
+    expect(text).toContain("game-design Skill's player evidence guide");
+    expect(text).toContain("use debug-game when available");
     expect(text).toContain("inside an iframe of any size");
     expect(text).toContain("__OHMYGAME_PLAYTEST__");
     expect(text).toContain("call game_sdk_setup only when the request needs Manfred cloud saves, leaderboards, or account sign-in");
@@ -55,6 +59,8 @@ describe("Manfred system prompt", () => {
     const text = prompt({ type: "general", webPreviewEnabled: true, startupDirectory: "client", startupScript: "start", packageManager: "pnpm", workspaceLocation: "external" });
 
     expect(text).toContain("use game-studio when available");
+    expect(text).toContain("use game-design when available");
+    expect(text).toContain("use debug-game when available");
     expect(text).toContain("multiplayer_setup");
     expect(text).toContain("Applications, tools, and content");
     expect(text).toContain("Web preview is enabled by the user");

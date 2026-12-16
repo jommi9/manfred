@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ensureAppSkills,
   ensureOhMyGamePiEnvironment,
   withoutOhMyGameManagedPiPackages,
 } from "../src/daemon/pi-agent.js";
@@ -34,6 +35,45 @@ describe("OhMyGame Pi environment", () => {
     expect(await readFile(path.join(skill, "SKILL.md"), "utf8")).toMatch(/^---\nname: plugin-creator\ndescription: /);
     await expect(readFile(path.join(skill, "references/retired.md"))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(path.join(agentDir, "mcp.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("copies the app's own Skills, updating changed files and removing ones a Skill no longer has", async () => {
+    const source = await mkdtemp(path.join(tmpdir(), "ohmygame-app-skills-"));
+    const agentDir = await mkdtemp(path.join(tmpdir(), "ohmygame-pi-agent-"));
+    const skill = path.join(agentDir, "skills/example");
+    await mkdir(path.join(source, "example/references"), { recursive: true });
+    await writeFile(path.join(source, "example/SKILL.md"), "---\nname: example\ndescription: An example.\n---\n");
+    await writeFile(path.join(source, "example/references/guide.md"), "First guide");
+    await mkdir(path.join(skill, "references"), { recursive: true });
+    await writeFile(path.join(skill, "references/retired.md"), "A guide the Skill no longer has");
+    await mkdir(path.join(agentDir, "skills/plugin-creator"), { recursive: true });
+    await writeFile(path.join(agentDir, "skills/plugin-creator/SKILL.md"), "Not the app's to replace here");
+
+    await ensureAppSkills(agentDir, source);
+    expect(await readFile(path.join(skill, "references/guide.md"), "utf8")).toBe("First guide");
+    await expect(readFile(path.join(skill, "references/retired.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(path.join(agentDir, "skills/plugin-creator/SKILL.md"), "utf8")).toBe("Not the app's to replace here");
+
+    await writeFile(path.join(source, "example/references/guide.md"), "Second guide");
+    await ensureAppSkills(agentDir, source);
+    expect(await readFile(path.join(skill, "references/guide.md"), "utf8")).toBe("Second guide");
+    expect((await readdir(path.join(skill, "references"))).sort()).toEqual(["guide.md"]);
+
+    await expect(ensureAppSkills(agentDir, path.join(source, "missing"))).resolves.toBeUndefined();
+  });
+
+  it.each(["game-design", "debug-game", "using-manfred"])("ships a %s Skill whose links all reach files the app ships", async (name) => {
+    const root = path.resolve("skills", name);
+    expect(await readFile(path.join(root, "SKILL.md"), "utf8")).toMatch(new RegExp(`^---\\nname: ${name}\\ndescription: `));
+    const files = (await readdir(root, { recursive: true })).map(String).filter((file) => file.endsWith(".md"));
+    if (name === "game-design") expect(files).toContain(path.join("references", "player-evidence.md"));
+    for (const file of files) {
+      const contents = await readFile(path.join(root, file), "utf8");
+      for (const [, target] of contents.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+        if (/^[a-z]+:/.test(target)) continue;
+        await expect(readFile(path.join(root, path.dirname(file), target)), `${file} links ${target}`).resolves.toBeDefined();
+      }
+    }
   });
 
   it("links the plugin creator skill only to files it has", async () => {
