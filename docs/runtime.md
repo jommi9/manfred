@@ -1170,6 +1170,18 @@ keeps its open folders and scroll position, and the open file stays on screen,
 also when the refresh fails. Only choosing or opening a file, or coming back from
 Changes, which builds the tree anew, scrolls the tree.
 
+## Browser mode stops when no tab is open
+
+`node dist/daemon/server.js --serve-web` (`start:web`) serves the app to a
+browser tab, so closing the tab leaves the server running. It stops by itself
+once no request has been open for 10 minutes and no agent is working. Every
+open tab keeps the activity event stream open, so open requests stand for open
+tabs, and any request, such as another agent's call through MCP, starts the
+10 minutes again. `OHMYGAME_WEB_IDLE_MINUTES` sets the minutes; `0` keeps the
+server running. Only browser mode stops this way: the desktop app and
+`bun run dev` do not. Opening the app again starts it as before. See
+`src/daemon/idle-shutdown.ts` and `test/idle-shutdown.test.ts`.
+
 ## Desktop background running
 
 **Settings → General → Keep running after closing the window** is off by

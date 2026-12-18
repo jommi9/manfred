@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { takeAccessToken } from "./access-token.js";
 import { createApp } from "./app.js";
+import { webIdleShutdownMs } from "./idle-shutdown.js";
 import { ensureOhMyGamePiEnvironment } from "./pi-agent.js";
 import { activateNetworkProxy } from "./proxy.js";
 import { loadEnvironmentFiles } from "./environment.js";
@@ -36,6 +37,8 @@ if (webRendererDirectory && !existsSync(path.join(webRendererDirectory, "index.h
   process.exit(1);
 }
 const lowMemoryMode = isLowMemoryFlag() || isLowMemoryEnv();
+// Browser-only mode stops itself once its last tab has been closed for this long; 0 keeps it running.
+const webIdleMs = webIdleShutdownMs(process.env.OHMYGAME_WEB_IDLE_MINUTES);
 const dataDirectory = process.env.OHMYGAME_DATA_DIR ?? path.join(repositoryRoot, ".data");
 const localExamplesDirectory = path.join(repositoryRoot, "resources", "examples");
 const examplesDirectory = process.env.OHMYGAME_EXAMPLES_DIR ?? localExamplesDirectory;
@@ -107,6 +110,15 @@ try {
     ...(process.env.OHMYGAME_SAFE_MODE === "1" ? { pluginSafeMode: true } : {}),
     ...(lowMemoryMode ? { lowMemoryMode: true } : {}),
     ...(webRendererDirectory ? { webRendererDirectory } : {}),
+    ...(serveWeb && webIdleMs ? {
+      idleShutdown: {
+        idleMs: webIdleMs,
+        onIdle: () => {
+          console.info(`No Manfred tab has been open for ${webIdleMs / 60_000} minutes; stopping. Open Manfred again to start it.`);
+          void shutdown();
+        },
+      },
+    } : {}),
     pluginIndexUrl: process.env.OHMYGAME_PLUGIN_INDEX_URL ?? PLUGIN_INDEX_URL,
     ...(process.env.OHMYGAME_PLUGIN_UI_PORT ? { pluginUiPort: Number(process.env.OHMYGAME_PLUGIN_UI_PORT) } : {}),
     preinstalledPluginsDirectory: process.env.OHMYGAME_PREINSTALLED_PLUGINS_DIR

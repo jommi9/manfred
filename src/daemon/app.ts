@@ -27,6 +27,7 @@ import { AGENT_RUNTIME_DEFINITIONS, setPluginAgentDefinitions } from "./agent-ru
 import type { EffectiveMcpConfig, McpGuard } from "./plugin-mcp-host.js";
 import { sniffImageType } from "./image-format.js";
 import { registerModelThumbnailRoutes } from "./model-thumbnail-routes.js";
+import { IdleShutdown } from "./idle-shutdown.js";
 import { indexWorkspaceSounds, writeSoundMetadata } from "./sound-library.js";
 import type { SoundMetadataOverride } from "../shared/sound-library.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -281,6 +282,11 @@ export interface AppOptions {
   lowMemoryMode?: boolean;
   /** Built renderer folder (`dist/renderer`) to serve directly for browser-only mode. */
   webRendererDirectory?: string;
+  /**
+   * Browser-only mode: stop once no tab or other client has had a request open
+   * for this long and no agent works. onIdle shuts the process down.
+   */
+  idleShutdown?: { idleMs: number; onIdle: () => void };
   /** Catalog and covers bundled with the app; omitted means no examples. */
   examplesDirectory?: string;
   /** Full example folders already prepared in a development checkout. */
@@ -2083,6 +2089,17 @@ export function createApp(options: AppOptions = {}) {
       if (titled) publishConversationRenamed(titled);
     },
   }));
+
+  if (options.idleShutdown) {
+    const { idleMs, onIdle } = options.idleShutdown;
+    // An open tab holds the activity stream open, so open requests stand for tabs and other clients.
+    const idle = new IdleShutdown({ idleMs, onIdle, busy: () => agents.projectActivity().length > 0 });
+    app.addHook("onRequest", async (_request, reply) => {
+      reply.raw.once("close", idle.opened());
+    });
+    app.addHook("onReady", async () => idle.start());
+    app.addHook("preClose", async () => idle.stop());
+  }
 
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   app.addHook("onRequest", async (request, reply) => {
