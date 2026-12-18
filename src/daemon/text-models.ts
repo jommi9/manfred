@@ -1,6 +1,6 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { RuntimeModel } from "./agent.js";
-import type { AgentRunRequest, AgentRunResult } from "./agent-runtimes/service.js";
+import type { AgentRunRequest, AgentRunResult, AgentWarmRequest } from "./agent-runtimes/service.js";
 import { isAgentRuntimeId, nativeEffort, type AgentRuntimeId } from "../shared/agent-runtimes.js";
 import { findAgentModel } from "../shared/agent-models.js";
 import type { AgentModel, AgentModelRef, AgentReasoningLevel } from "../shared/contracts.js";
@@ -40,6 +40,8 @@ export interface TextAnswerRequest {
   reasoningLevel?: AgentReasoningLevel;
   /** A coding agent's own effort; its default one when unset. */
   nativeReasoningLevel?: string;
+  /** Reuses a persistent warm sealed CLI process for this key when supported. */
+  warmKey?: string;
   signal?: AbortSignal;
   /** The answer so far, each time it grows. */
   onText?(text: string): void;
@@ -51,6 +53,8 @@ export interface TextAnswer {
   stopReason: "stop" | "length" | "error" | "aborted";
   errorMessage?: string;
   usage: { input: number; output: number };
+  /** True when answered on an already-warmed CLI session. */
+  warm?: boolean;
 }
 
 export interface TextModelsOptions {
@@ -67,6 +71,7 @@ export interface TextModelsOptions {
     /** One agent's model, waiting for its catalog as a conversation does. */
     model(ref: AgentModelRef): Promise<AgentModel | undefined>;
     run(request: AgentRunRequest): Promise<AgentRunResult>;
+    warm?(request: AgentWarmRequest): Promise<void>;
     /** The default model the person chose among coding agents' models, if they did. */
     defaultModel(): { model: AgentModelRef; nativeReasoningLevel?: string } | undefined;
   };
@@ -136,6 +141,29 @@ export class TextModels {
     return model.kind === "pi" ? this.#pi(model.model, request) : this.#agent(model.model, request);
   }
 
+  /** Pre-warms an agent CLI process for `warmKey` (optionally priming TLS/prompt cache). No-op for HTTP models. */
+  async warm(
+    model: TextModel,
+    request: { system: string; nativeReasoningLevel?: string; warmKey: string; prime?: boolean; signal?: AbortSignal },
+  ): Promise<void> {
+    if (model.kind !== "agent" || !this.options.agents.warm) return;
+    const defaults = this.options.agents.defaultModel();
+    const effort = nativeEffort(
+      model.model,
+      request.nativeReasoningLevel,
+      defaults && sameRef(defaults.model, model.model) ? defaults.nativeReasoningLevel : undefined,
+    );
+    await this.options.agents.warm({
+      runtime: model.model.provider as AgentRuntimeId,
+      model: model.model.id,
+      ...(effort ? { reasoningLevel: effort } : {}),
+      instructions: request.system,
+      warmKey: request.warmKey,
+      ...(request.prime ? { prime: true } : {}),
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
+  }
+
   async #pi(model: RuntimeModel, request: TextAnswerRequest): Promise<TextAnswer> {
     const runtime = await this.options.runtime();
     const reasoning = clampReasoningLevel(request.reasoningLevel ?? "off", supportedReasoningLevels(model));
@@ -189,6 +217,7 @@ export class TextModels {
         ...(effort ? { reasoningLevel: effort } : {}),
         instructions: request.system,
         prompt: agentPrompt(request.messages),
+        ...(request.warmKey ? { warmKey: request.warmKey } : {}),
         ...(images.length ? { images: images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mimeType })) } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
         onText: (answer) => {
@@ -200,6 +229,7 @@ export class TextModels {
         text: normalizeAssistantText(result.text).trim(),
         stopReason: result.stopReason,
         usage: { input: result.usage?.input ?? 0, output: result.usage?.output ?? 0 },
+        ...(result.reusedSession !== undefined ? { warm: result.reusedSession } : {}),
       };
     } catch (cause) {
       return failure(normalizeAssistantText(text).trim(), request.signal, cause);

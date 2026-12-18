@@ -657,6 +657,42 @@ describe("AgentTimeline", () => {
     });
   });
 
+  it("offers inline sign-in and agent settings when a coding agent is signed out", () => {
+    const html = renderToStaticMarkup(<AgentTimeline items={[user(), {
+      id: "assistant-error",
+      turnId: "turn-1",
+      type: "agentMessage",
+      text: "",
+      status: "failed",
+      error: {
+        code: "authentication_failed",
+        message: "Not logged in · Please run /login",
+        diagnostics: { provider: "claude-code-cli", model: "claude-opus-4-6" },
+      },
+    }]} failedTurnId="turn-1" />);
+    expect(html).toContain("<strong>Sign in required</strong>");
+    expect(html).toContain(">Sign in</button>");
+    expect(html).toContain(">Open settings</button>");
+  });
+
+  it("does not offer coding-agent sign-in for API provider authentication errors", () => {
+    const html = renderToStaticMarkup(<AgentTimeline items={[user(), {
+      id: "assistant-error",
+      turnId: "turn-1",
+      type: "agentMessage",
+      text: "",
+      status: "failed",
+      error: {
+        code: "authentication_failed",
+        message: "401 Invalid API key",
+        diagnostics: { provider: "openai", model: "gpt-5" },
+      },
+    }]} failedTurnId="turn-1" />);
+    expect(html).toContain("<strong>Authentication failed</strong>");
+    expect(html).not.toContain(">Sign in</button>");
+    expect(html).toContain(">Open settings</button>");
+  });
+
   it.each(["quota_exceeded", "rate_limited", "access_denied", "stream_error"] as const)("offers no settings shortcut for %s", (code) => {
     const html = renderToStaticMarkup(<AgentTimeline items={[user(), {
       id: "assistant-error", turnId: "turn-1", type: "agentMessage", text: "", status: "failed", error: { code, message: "failed" },

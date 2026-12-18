@@ -209,7 +209,7 @@ export function conversationItems(
       // The snapshot was written before its entry, so a turn whose entry is older than the clear began before it.
       const taken = end ? checkpointTimes.get(end.checkpoint) : undefined;
       const cleared = taken !== undefined && clearedBefore !== undefined && taken < clearedBefore;
-      if (end && item?.type === "userMessage") items[index] = { ...item, changes: { files: end.files, ...(end.items ? { items: end.items } : {}), ...(cleared ? { cleared: true } : {}) } };
+      if (end && item?.type === "userMessage") items[index] = { ...item, changes: { files: end.files, ...(end.items ? { items: end.items } : {}), ...(cleared ? { cleared: true } : {}), ...(end.concurrent ? { concurrent: true } : {}) } };
       continue;
     }
     if (entry.type === "custom" && entry.customType === CHECKPOINT_UNDONE_ENTRY) {
@@ -496,6 +496,8 @@ interface ActiveTurn {
   checkpointId?: string;
   /** One for each user message of the run, in order. Undefined where the snapshot failed, so the turn before has no known end. */
   checkpoints: Array<{ id: string; commit: string } | undefined>;
+  /** Set when another conversation in the same project ran concurrently with this turn. */
+  concurrent?: boolean;
   /** The session's last entry when the user message of this turn started. */
   entryBeforeMessage?: string;
   /** The run is over and only its end is still being recorded. */
@@ -593,11 +595,19 @@ export class AgentManager {
 
   projectActivity(): ProjectAgentActivity[] {
     const statuses = new Map<string, ProjectAgentActivity["status"]>();
+    const conversations = new Map<string, string[]>();
     for (const active of this.#activeTurns.values()) {
       // A run that has ended is not at work any more, although its turn is not closed yet.
-      if (!active.ended && statuses.get(active.projectId) !== "running") statuses.set(active.projectId, active.status);
+      if (active.ended) continue;
+      if (statuses.get(active.projectId) !== "running") statuses.set(active.projectId, active.status);
+      const list = conversations.get(active.projectId) ?? [];
+      list.push(active.conversationId);
+      conversations.set(active.projectId, list);
     }
-    return [...statuses].map(([projectId, status]) => ({ projectId, status }));
+    return [...statuses].map(([projectId, status]) => {
+      const conversationIds = conversations.get(projectId) ?? [];
+      return { projectId, status, activeCount: conversationIds.length, conversationIds };
+    });
   }
 
   setModel(
@@ -857,7 +867,6 @@ export class AgentManager {
     // No turn may write files while a restore, an undo or a put-back changes them, whichever conversation asked for it.
     if (this.#puttingBack.has(project.id)) throw new Error(PUTTING_BACK);
     if (this.#revisions.has(key)) throw new Error("A message edit is already starting in this conversation");
-    if (!active && this.options.checkpoints && this.isProjectBusy(project.id)) throw new Error("Wait for the other conversation in this project to finish");
     if (active) {
       if (mode !== "normal") throw new Error("Wait for the agent to finish before changing plan mode");
       if (active.status === "cancelling") throw new Error("Wait for the agent to stop");
@@ -920,7 +929,6 @@ export class AgentManager {
     if (this.#activeTurns.get(key)?.ended) await this.#turnClosed(key);
     if (this.#closing) throw new Error("Agent manager is closing");
     if (this.#puttingBack.has(project.id)) throw new Error(PUTTING_BACK);
-    if (this.options.checkpoints && this.isProjectBusy(project.id)) throw new Error("Wait for the project agent to finish");
     if (this.#activeTurns.has(key) || this.#revisions.has(key)) {
       throw new Error("Wait for the agent to finish before editing a message");
     }
@@ -1178,6 +1186,14 @@ export class AgentManager {
       checkpoints: [],
       ...(left ? { left } : {}),
     };
+    let concurrent = false;
+    for (const other of this.#activeTurns.values()) {
+      if (other.projectId === project.id && !other.ended && other.conversationId !== active.conversationId) {
+        other.concurrent = true;
+        concurrent = true;
+      }
+    }
+    if (concurrent) active.concurrent = true;
     this.#activeTurns.set(conversationKey(project.id, active.conversationId), active);
     this.#setState(project.id, active.conversationId, { status: "running" });
     const contexts = promptContextLabels(attachmentContext);
@@ -1754,6 +1770,11 @@ export class AgentManager {
     }
     const checkpoints = this.options.checkpoints;
     if (!checkpoints || !active.checkpoints.some(Boolean)) return [];
+    if (active.concurrent) {
+      return active.checkpoints.flatMap((checkpoint): StoredTurnEnd[] => (
+        checkpoint ? [{ version: 1, checkpoint: checkpoint.id, commit: checkpoint.commit, files: 0, concurrent: true }] : []
+      ));
+    }
     const found = async (): Promise<StoredTurnEnd[]> => {
       try {
         const last = await checkpoints.snapshot(project);
@@ -1801,7 +1822,7 @@ export class AgentManager {
         sessionManager.appendCustomEntry(TURN_END_ENTRY, end);
         this.#turnEndsRecorded.set(key, (this.#turnEndsRecorded.get(key) ?? 0) + 1);
         // Turn ids differ between the live and the stored conversation; the checkpoint id does not.
-        this.events.publish(projectId, "checkpoint.completed", { checkpointId: end.checkpoint, files: end.files, ...(end.items ? { items: end.items } : {}) }, { conversationId: active.conversationId });
+        this.events.publish(projectId, "checkpoint.completed", { checkpointId: end.checkpoint, files: end.files, ...(end.items ? { items: end.items } : {}), ...(end.concurrent ? { concurrent: true } : {}) }, { conversationId: active.conversationId });
       }
     } catch {
       console.warn("Could not save where the turn ended");

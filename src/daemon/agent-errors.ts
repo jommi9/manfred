@@ -102,7 +102,7 @@ function classifyAgentError(message: string, diagnostics: AgentErrorDiagnostics)
     return "invalid_request";
   }
   if (status >= 500 && status <= 599) return "provider_unavailable";
-  if (/invalid[_ ]api[_ ]key|authentication[_ ]error|credentials.*expired/i.test(text)) return "authentication_failed";
+  if (/invalid[_ ]api[_ ]key|authentication[_ ]error|credentials.*expired|\bnot logged in\b|\bnot signed in\b|please run \/login|please log in|please sign in|re-?authenticate|session expired|oauth token.*expired|token.*revoked/i.test(text)) return "authentication_failed";
   if (/rate.?limit|too many requests/i.test(text)) return "rate_limited";
   if (/CERT|TLS|SSL|UNABLE_TO_VERIFY|SELF_SIGNED|ERR_TLS/.test(codes) || /certificate|TLS handshake/i.test(transportText)) return "tls_error";
   if (/ENOTFOUND|EAI_AGAIN/.test(codes) || /getaddrinfo|ENOTFOUND|EAI_AGAIN/i.test(transportText)) return "dns_error";

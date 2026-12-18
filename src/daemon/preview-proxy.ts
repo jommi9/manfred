@@ -80,7 +80,8 @@ export async function createPreviewProxy(
      */
     onNote?: (client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
     /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
-    onQuickAsk?: (client: string, report: QuickAskReport, signal: AbortSignal) => Promise<QuickAskReply>;
+    onQuickAsk?: (client: string, report: QuickAskReport, signal: AbortSignal, onText?: (text: string) => void) => Promise<QuickAskReply>;
+    onQuickAskWarm?: (client: string, signal: AbortSignal) => Promise<void>;
     /** A running game emitted a message to one of its agent-built panels. */
     onPanelMessage?: (client: string, panelId: string, payload: unknown) => void;
   } = {},
@@ -245,6 +246,15 @@ export async function createPreviewProxy(
                 .end(JSON.stringify({ error: "Quick Ask is unavailable on this page." }));
               return;
             }
+            if (bridgeParams.get("warm") === "1") {
+              incoming.resume();
+              outgoing.writeHead(202, { "content-type": "application/json", "cache-control": "no-store" })
+                .end(JSON.stringify({ ok: true }));
+              if (options.onQuickAskWarm) {
+                void options.onQuickAskWarm(context.client, AbortSignal.timeout(20_000)).catch(() => {});
+              }
+              return;
+            }
             if (!options.onQuickAsk) {
               incoming.resume();
               outgoing.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" })
@@ -252,21 +262,45 @@ export async function createPreviewProxy(
               return;
             }
             const onQuickAsk = options.onQuickAsk;
+            const stream = bridgeParams.get("stream") === "1" || String(incoming.headers.accept ?? "").includes("application/x-ndjson");
             const controller = new AbortController();
-            incoming.once("close", () => { if (!outgoing.writableEnded) controller.abort(); });
+            outgoing.once("close", () => { if (!outgoing.writableEnded) controller.abort(); });
             void receiveQuickAskMessage(incoming)
               .then(async (report) => {
                 options.onActivity?.(String(document), true);
-                const reply = await onQuickAsk(context.client, report, controller.signal);
+                if (!stream) {
+                  const reply = await onQuickAsk(context.client, report, controller.signal);
+                  if (!outgoing.writableEnded) {
+                    outgoing.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+                      .end(JSON.stringify(reply));
+                  }
+                  return;
+                }
+                outgoing.socket?.setNoDelay(true);
+                outgoing.writeHead(200, {
+                  "content-type": "application/x-ndjson",
+                  "cache-control": "no-store",
+                  "x-accel-buffering": "no",
+                });
+                outgoing.flushHeaders?.();
+                let lastSent = "";
+                const reply = await onQuickAsk(context.client, report, controller.signal, (text) => {
+                  if (outgoing.writableEnded || !text || text === lastSent) return;
+                  lastSent = text;
+                  outgoing.write(`${JSON.stringify({ type: "delta", text })}\n`);
+                });
                 if (!outgoing.writableEnded) {
-                  outgoing.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-                    .end(JSON.stringify(reply));
+                  outgoing.end(`${JSON.stringify({ type: "done", reply })}\n`);
                 }
               })
               .catch((error: unknown) => {
                 if (outgoing.writableEnded) return;
                 const status = error instanceof QuickAskError ? error.statusCode : 400;
                 const message = error instanceof Error ? error.message : "Quick Ask failed.";
+                if (outgoing.headersSent) {
+                  outgoing.end(`${JSON.stringify({ type: "error", error: message, status })}\n`);
+                  return;
+                }
                 outgoing.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" })
                   .end(JSON.stringify({ error: message }));
               });
@@ -1579,7 +1613,7 @@ const setQuickAsk = (open) => {
   host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;width:min(420px,calc(100vw - 32px));max-height:min(72vh,560px)';
   const root = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
-  style.textContent = ':host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:#f5f5f7}*{box-sizing:border-box}.qa{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(18,19,23,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 16px 40px rgba(0,0,0,.5);backdrop-filter:blur(12px);max-height:min(72vh,560px)}.qa-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.qa-title{font-size:12px;font-weight:700;letter-spacing:.02em;display:flex;align-items:center;gap:6px}.qa-badge{font-size:10px;font-weight:600;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.12);color:#d4d4d8}.qa-close{all:unset;cursor:pointer;font-size:12px;color:#a1a1aa;padding:3px 7px;border-radius:6px}.qa-close:hover{background:rgba(255,255,255,.1);color:#fff}.qa-log{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:300px;padding-right:2px}.qa-msg{font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;padding:8px 10px;border-radius:10px}.qa-user{background:rgba(255,255,255,.1);align-self:flex-end;max-width:92%}.qa-assistant{background:rgba(255,107,53,.13);border:1px solid rgba(255,107,53,.32);align-self:stretch}.qa-meta{font-size:11px;color:#a1a1aa;margin-top:4px}.qa-err{font-size:12px;color:#fca5a5;padding:6px 8px;border-radius:8px;background:rgba(239,68,68,.15)}.qa-actions{display:flex;gap:6px;flex-wrap:wrap}.qa-btn{all:unset;cursor:pointer;font-size:12px;font-weight:600;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.11);color:#f5f5f7}.qa-btn:hover{background:rgba(255,255,255,.2)}.qa-btn.primary{background:' + SKETCH_COLOR + ';color:#fff}.qa-btn.primary:hover{filter:brightness(1.08)}.qa-btn:disabled{opacity:.45;cursor:default}.qa-form{display:flex;gap:6px;align-items:flex-end}.qa-input{flex:1;min-height:38px;max-height:110px;resize:vertical;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font:13px/1.35 system-ui,-apple-system,sans-serif;outline:none}.qa-input:focus{border-color:' + SKETCH_COLOR + '}';
+  style.textContent = ':host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:#f5f5f7}*{box-sizing:border-box}.qa{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(18,19,23,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 16px 40px rgba(0,0,0,.5);backdrop-filter:blur(12px);max-height:min(72vh,560px)}.qa-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.qa-head-right{display:flex;align-items:center;gap:6px}.qa-title{font-size:12px;font-weight:700;letter-spacing:.02em;display:flex;align-items:center;gap:6px}.qa-badge{font-size:10px;font-weight:600;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.12);color:#d4d4d8}.qa-toggle{all:unset;cursor:pointer;font-size:11px;font-weight:600;padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.08);color:#a1a1aa;border:1px solid transparent}.qa-toggle:hover{background:rgba(255,255,255,.14);color:#fff}.qa-toggle[aria-pressed="true"]{background:rgba(255,107,53,.2);border-color:rgba(255,107,53,.55);color:#ffd5c4}.qa-close{all:unset;cursor:pointer;font-size:12px;color:#a1a1aa;padding:3px 7px;border-radius:6px}.qa-close:hover{background:rgba(255,255,255,.1);color:#fff}.qa-log{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:300px;padding-right:2px}.qa-msg{font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;padding:8px 10px;border-radius:10px}.qa-user{background:rgba(255,255,255,.1);align-self:flex-end;max-width:92%}.qa-assistant{background:rgba(255,107,53,.13);border:1px solid rgba(255,107,53,.32);align-self:stretch}.qa-meta{font-size:11px;color:#a1a1aa;margin-top:4px}.qa-err{font-size:12px;color:#fca5a5;padding:6px 8px;border-radius:8px;background:rgba(239,68,68,.15)}.qa-actions{display:flex;gap:6px;flex-wrap:wrap}.qa-btn{all:unset;cursor:pointer;font-size:12px;font-weight:600;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.11);color:#f5f5f7}.qa-btn:hover{background:rgba(255,255,255,.2)}.qa-btn.primary{background:' + SKETCH_COLOR + ';color:#fff}.qa-btn.primary:hover{filter:brightness(1.08)}.qa-btn:disabled{opacity:.45;cursor:default}.qa-form{display:flex;gap:6px;align-items:flex-end}.qa-input{flex:1;min-height:38px;max-height:110px;resize:vertical;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font:13px/1.35 system-ui,-apple-system,sans-serif;outline:none}.qa-input:focus{border-color:' + SKETCH_COLOR + '}';
   const box = document.createElement('div');
   box.className = 'qa';
   const head = document.createElement('div');
@@ -1590,12 +1624,21 @@ const setQuickAsk = (open) => {
   badge.className = 'qa-badge';
   badge.textContent = 'F2';
   title.append('Quick Ask', badge);
+  const headRight = document.createElement('div');
+  headRight.className = 'qa-head-right';
+  const screenToggle = document.createElement('button');
+  screenToggle.type = 'button';
+  screenToggle.className = 'qa-toggle';
+  screenToggle.setAttribute('aria-pressed', 'false');
+  screenToggle.title = 'Attach frozen game frame (off by default for fastest answers)';
+  screenToggle.textContent = 'Screen: off';
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'qa-close';
   closeBtn.textContent = 'Esc';
   closeBtn.addEventListener('click', () => setQuickAsk(false));
-  head.append(title, closeBtn);
+  headRight.append(screenToggle, closeBtn);
+  head.append(title, headRight);
   const log = document.createElement('div');
   log.className = 'qa-log';
   log.style.display = 'none';
@@ -1630,7 +1673,19 @@ const setQuickAsk = (open) => {
   const stateSnapshot = gameState();
   const inputsSnapshot = inputLog.slice();
   const at = performance.now();
-  quickAsk = { host, input, log, actions, askBtn, saveBtn, copyBtn, history: [], state: stateSnapshot, inputs: inputsSnapshot, at, pending: false };
+  quickAsk = { host, input, log, actions, askBtn, saveBtn, copyBtn, history: [], state: stateSnapshot, inputs: inputsSnapshot, at, pending: false, includeFrame: false };
+  screenToggle.addEventListener('click', () => {
+    if (!quickAsk) return;
+    quickAsk.includeFrame = !quickAsk.includeFrame;
+    screenToggle.setAttribute('aria-pressed', quickAsk.includeFrame ? 'true' : 'false');
+    screenToggle.textContent = quickAsk.includeFrame ? 'Screen: on' : 'Screen: off';
+  });
+  const formatMeta = (payload) => {
+    const first = typeof payload.firstTokenMs === 'number' ? (payload.firstTokenMs / 1000).toFixed(1) + 's first' : '';
+    const total = typeof payload.durationMs === 'number' ? (payload.durationMs / 1000).toFixed(1) + 's' : '';
+    const timing = first && total ? first + ' / ' + total : (total || first);
+    return [payload.model, timing, payload.warm ? 'warm' : ''].filter(Boolean).join(' · ');
+  };
   const renderHistory = (errorText) => {
     log.textContent = '';
     log.style.display = quickAsk.history.length || errorText ? 'flex' : 'none';
@@ -1661,6 +1716,8 @@ const setQuickAsk = (open) => {
     if (!question) return;
     const prior = quickAsk.history.map(({ role, text }) => ({ role, text }));
     quickAsk.history.push({ role: 'user', text: question });
+    const draft = { role: 'assistant', text: '…', meta: '' };
+    quickAsk.history.push(draft);
     input.value = '';
     quickAsk.pending = true;
     askBtn.disabled = true;
@@ -1669,10 +1726,12 @@ const setQuickAsk = (open) => {
     const controller = new AbortController();
     quickAsk.abort = controller;
     try {
-      const frame = quickAsk.frame ? { image: quickAsk.frame.frame.toDataURL('image/jpeg', 0.78), width: quickAsk.frame.frame.width, height: quickAsk.frame.frame.height } : undefined;
-      const response = await fetch(endpoint + '&ask=1', {
+      const frame = quickAsk.includeFrame && quickAsk.frame
+        ? { image: quickAsk.frame.frame.toDataURL('image/jpeg', 0.78), width: quickAsk.frame.frame.width, height: quickAsk.frame.frame.height }
+        : undefined;
+      const response = await fetch(endpoint + '&ask=1&stream=1', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
         body: JSON.stringify({
           question,
           history: prior,
@@ -1684,18 +1743,65 @@ const setQuickAsk = (open) => {
         }),
         signal: controller.signal,
       });
-      const payload = await response.json().catch(() => ({}));
       if (!quickAsk) return;
-      if (!response.ok || typeof payload.answer !== 'string') {
-        renderHistory(payload.error || ('Quick Ask failed (' + response.status + ')'));
-      } else {
-        const sec = typeof payload.durationMs === 'number' ? (payload.durationMs / 1000).toFixed(1) + 's' : '';
-        const meta = [payload.model, sec].filter(Boolean).join(' · ');
-        quickAsk.history.push({ role: 'assistant', text: payload.answer, meta });
-        renderHistory();
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || !contentType.includes('application/x-ndjson') || !response.body) {
+        const payload = await response.json().catch(() => ({}));
+        if (!quickAsk) return;
+        if (!response.ok || typeof payload.answer !== 'string') {
+          quickAsk.history.pop();
+          renderHistory(payload.error || ('Quick Ask failed (' + response.status + ')'));
+        } else {
+          draft.text = payload.answer;
+          draft.meta = formatMeta(payload);
+          renderHistory();
+        }
+        return;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let finished = false;
+      const handleLine = (line) => {
+        if (!line || !quickAsk) return;
+        let event;
+        try { event = JSON.parse(line); } catch { return; }
+        if (event.type === 'delta' && typeof event.text === 'string') {
+          draft.text = event.text;
+          renderHistory();
+        } else if (event.type === 'done' && event.reply && typeof event.reply.answer === 'string') {
+          finished = true;
+          draft.text = event.reply.answer;
+          draft.meta = formatMeta(event.reply);
+          renderHistory();
+        } else if (event.type === 'error') {
+          finished = true;
+          quickAsk.history.pop();
+          renderHistory(event.error || 'Quick Ask failed.');
+        }
+      };
+      while (true) {
+        const { done, value } = await reader.read();
+        if (value) {
+          buffer += decoder.decode(value, { stream: !done });
+          let newline;
+          while ((newline = buffer.indexOf('\\n')) !== -1) {
+            handleLine(buffer.slice(0, newline).trim());
+            buffer = buffer.slice(newline + 1);
+          }
+        }
+        if (done) break;
+      }
+      if (buffer.trim()) handleLine(buffer.trim());
+      if (quickAsk && !finished && draft.text === '…') {
+        quickAsk.history.pop();
+        renderHistory('Quick Ask ended without an answer.');
       }
     } catch (error) {
-      if (quickAsk && !controller.signal.aborted) renderHistory(error instanceof Error ? error.message : 'Quick Ask failed.');
+      if (quickAsk) {
+        if (draft.text === '…') quickAsk.history.pop();
+        if (!controller.signal.aborted) renderHistory(error instanceof Error ? error.message : 'Quick Ask failed.');
+      }
     } finally {
       if (quickAsk) {
         quickAsk.pending = false;
@@ -1735,6 +1841,7 @@ const setQuickAsk = (open) => {
   document.documentElement.append(host);
   window.addEventListener('keydown', onQuickAskKey, true);
   input.focus();
+  void fetch(endpoint + '&ask=1&warm=1', { method: 'POST' }).catch(() => {});
   nativeFrame(() => {
     if (!quickAsk || quickAsk.host !== host) return;
     quickAsk.frame = captureFrame();

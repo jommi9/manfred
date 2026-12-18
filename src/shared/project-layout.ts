@@ -9,6 +9,7 @@ export const PROJECT_LOCAL_DIRECTORY = ".ohmygame/local";
 export const PROJECT_BUILD_DIRECTORY = ".ohmygame/build";
 
 export const ASSET_METADATA_FILE = ".ohmygame/assets.json";
+export const SOUND_METADATA_FILE = ".ohmygame/sound-library.json";
 export const ASSET_PREVIEWS_DIRECTORY = ".ohmygame/asset-previews";
 export const AGENT_ATTACHMENTS_DIRECTORY = ".ohmygame/local/attachments";
 /**

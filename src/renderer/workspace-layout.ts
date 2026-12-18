@@ -1,4 +1,4 @@
-import { movePanel, type AreaId, type AreaState, type Layout } from "./panel-layout.js";
+import { areaOf, movePanel, type AreaId, type AreaState, type Layout } from "./panel-layout.js";
 import type { ProjectState, ProjectType } from "../shared/contracts.js";
 import { supportsWebPreview } from "../shared/project-runtime.js";
 import { t } from "./i18n.js";
@@ -13,13 +13,163 @@ const STORAGE_KEY = "ohmygame-workspace-layout";
 const VERSION = 3;
 const AREAS = ["left", "center", "right", "bottom"] as const;
 
-export type WorkspacePanel = "chat" | "game" | "design" | "code" | "assets" | "canvas" | "plugin" | "browser";
+export type WorkspacePanel = "chat" | "game" | "design" | "code" | "assets" | "sounds" | "canvas" | "plugin" | "browser";
 /** What a built-in panel is called, on its tab and wherever it says something about itself. */
 export function panelTitle(panel: WorkspacePanel): string {
   return panel === "code" || panel === "assets" ? t(`workspace.tab.${panel}`) : t(`panels.${panel}`);
 }
-/** A built-in panel, or a plugin's as `plugin:<publisher/name>:<panel>`. */
-export type PanelId = WorkspacePanel | `plugin:${string}`;
+/** A built-in panel, a plugin's as `plugin:<publisher/name>:<panel>`, or a conversation chat tab as `chat:<conversationId>`. */
+export type ChatPanelId = `chat:${string}`;
+export type PanelId = WorkspacePanel | `plugin:${string}` | ChatPanelId;
+
+export function chatPanelId(conversationId: string): ChatPanelId {
+  return `chat:${conversationId}`;
+}
+
+export function conversationIdOfPanel(panelId: string): string | undefined {
+  return panelId.startsWith("chat:") ? panelId.slice(5) : undefined;
+}
+
+export function isChatPanel(panelId: string): boolean {
+  return panelId === "chat" || panelId.startsWith("chat:");
+}
+
+/** One open chat tab in a project: its conversation and optional area override when split out. */
+export interface ChatTabEntry {
+  conversationId: string;
+  area?: AreaId;
+}
+
+export interface ProjectChatTabsState {
+  tabs: ChatTabEntry[];
+  /** Active chat tab per area, keyed by AreaId. */
+  activeByArea?: Partial<Record<AreaId, string>>;
+}
+
+const CHAT_TABS_KEY_PREFIX = "ohmygame-project-chat-tabs:";
+
+export function readProjectChatTabs(projectId: string): ProjectChatTabsState | undefined {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`${CHAT_TABS_KEY_PREFIX}${projectId}`) ?? "null") as Partial<ProjectChatTabsState> | null;
+    if (!raw || !Array.isArray(raw.tabs)) return undefined;
+    const seen = new Set<string>();
+    const tabs: ChatTabEntry[] = [];
+    for (const item of raw.tabs) {
+      if (!item || typeof item.conversationId !== "string" || !item.conversationId || seen.has(item.conversationId)) continue;
+      seen.add(item.conversationId);
+      const area = item.area && (AREAS as readonly string[]).includes(item.area) ? item.area : undefined;
+      tabs.push(area ? { conversationId: item.conversationId, area } : { conversationId: item.conversationId });
+    }
+    const activeByArea: Partial<Record<AreaId, string>> = {};
+    if (raw.activeByArea && typeof raw.activeByArea === "object") {
+      for (const area of AREAS) {
+        const value = raw.activeByArea[area];
+        if (typeof value === "string" && seen.has(value)) activeByArea[area] = value;
+      }
+    }
+    return { tabs, ...(Object.keys(activeByArea).length ? { activeByArea } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveProjectChatTabs(projectId: string, state: ProjectChatTabsState): void {
+  try {
+    localStorage.setItem(`${CHAT_TABS_KEY_PREFIX}${projectId}`, JSON.stringify(state));
+  } catch { /* Tabs still work without storage. */ }
+}
+
+/**
+ * Expands the shared layout's `"chat"` slot into the project's open `chat:<id>`
+ * tabs, placing any tab dragged to another area where the user put it.
+ */
+export function expandChatLayout(
+  base: Layout,
+  chatTabs: readonly ChatTabEntry[],
+  activeByArea?: Partial<Record<AreaId, string>>,
+  focusedConversationId?: string,
+): Layout {
+  const baseChatArea = areaOf(base, "chat");
+  if (!chatTabs.length || !baseChatArea) return base;
+  const byArea: Record<AreaId, ChatTabEntry[]> = { left: [], center: [], right: [], bottom: [] };
+  for (const tab of chatTabs) {
+    const target = tab.area ?? baseChatArea;
+    byArea[target].push(tab);
+  }
+  const next: Layout = { ...base };
+  for (const id of AREAS) {
+    const areaChatIds = byArea[id].map((tab) => chatPanelId(tab.conversationId));
+    const panels: string[] = [];
+    let inserted = false;
+    for (const panel of base[id].panels) {
+      if (panel === "chat") {
+        panels.push(...areaChatIds);
+        inserted = true;
+      } else {
+        panels.push(panel);
+      }
+    }
+    if (!inserted && areaChatIds.length) panels.push(...areaChatIds);
+    const preferredChatId = activeByArea?.[id] ? chatPanelId(activeByArea[id]!) : undefined;
+    const focusedChatId = focusedConversationId ? chatPanelId(focusedConversationId) : undefined;
+    let active = base[id].active;
+    if (preferredChatId && areaChatIds.includes(preferredChatId)) {
+      active = preferredChatId;
+    } else if (active === "chat") {
+      active = (focusedChatId && areaChatIds.includes(focusedChatId) ? focusedChatId : undefined)
+        ?? areaChatIds[0]
+        ?? panels[0];
+    } else if (!active || !panels.includes(active)) {
+      active = panels[0];
+    }
+    next[id] = { ...base[id], panels, active };
+  }
+  return next;
+}
+
+/**
+ * Collapses a live layout containing `chat:<id>` panels back into a shared base
+ * layout (with at most one `"chat"` slot) plus the project's ordered chat tabs.
+ */
+export function collapseChatLayout(
+  layout: Layout,
+  previousChatArea: AreaId = "left",
+): { base: Layout; chatTabs: ChatTabEntry[]; activeByArea: Partial<Record<AreaId, string>> } {
+  const areasWithChat = AREAS.filter((id) => layout[id].panels.some((panel) => !!conversationIdOfPanel(panel)));
+  const primaryArea = areasWithChat.includes(previousChatArea) ? previousChatArea : areasWithChat[0];
+  const chatTabs: ChatTabEntry[] = [];
+  const activeByArea: Partial<Record<AreaId, string>> = {};
+  const base: Layout = { ...layout };
+
+  for (const id of AREAS) {
+    const panels: string[] = [];
+    let insertedPlaceholder = false;
+    for (const panel of layout[id].panels) {
+      const convId = conversationIdOfPanel(panel);
+      if (convId) {
+        chatTabs.push(id === primaryArea ? { conversationId: convId } : { conversationId: convId, area: id });
+        if (id === primaryArea && !insertedPlaceholder) {
+          panels.push("chat");
+          insertedPlaceholder = true;
+        }
+      } else {
+        panels.push(panel);
+      }
+    }
+    const rawActive = layout[id].active;
+    const activeConv = rawActive ? conversationIdOfPanel(rawActive) : undefined;
+    if (activeConv) activeByArea[id] = activeConv;
+    let baseActive = rawActive;
+    if (activeConv) {
+      baseActive = id === primaryArea ? "chat" : panels[0];
+    } else if (baseActive && !panels.includes(baseActive)) {
+      baseActive = panels[0];
+    }
+    base[id] = { ...layout[id], panels, active: baseActive };
+  }
+
+  return { base, chatTabs, activeByArea };
+}
 /** Where plugin panels open, from their manifests; built-in panels need none. */
 export type PanelHomes = Readonly<Record<string, AreaId>>;
 /** Plugin panels whose manifests say they open only when asked to. */
@@ -31,9 +181,9 @@ export type Preset = "default" | "art" | "code";
  * Design is the game design document; Canvas is the asset canvas beside it.
  */
 const TYPE_PANELS: Record<ProjectType, readonly WorkspacePanel[]> = {
-  "web-game": ["chat", "game", "design", "canvas", "code", "assets"],
-  general: ["chat", "game", "design", "canvas", "code", "assets"],
-  "godot-game": ["chat", "game", "design", "canvas", "code", "assets"],
+  "web-game": ["chat", "game", "design", "canvas", "code", "assets", "sounds"],
+  general: ["chat", "game", "design", "canvas", "code", "assets", "sounds"],
+  "godot-game": ["chat", "game", "design", "canvas", "code", "assets", "sounds"],
   "asset-canvas": ["chat", "canvas", "code"],
   // A plugin workspace: its Overview, then its files.
   plugin: ["chat", "plugin", "code"],
@@ -68,7 +218,7 @@ export function gamePanelAddable(project: Pick<ProjectState, "type"> & Parameter
 }
 
 /** Where a panel opens when it isn't in the layout. */
-export const homeOf = (panel: PanelId, homes?: PanelHomes): AreaId => homes?.[panel] ?? (panel === "chat" ? "left" : "center");
+export const homeOf = (panel: PanelId, homes?: PanelHomes): AreaId => homes?.[panel] ?? (isChatPanel(panel) ? "left" : "center");
 
 /** The presets that make sense for these panels: Art and Code put the canvas or the code first. */
 export function presetsFor(offered: readonly PanelId[]): Preset[] {

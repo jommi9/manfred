@@ -677,6 +677,10 @@ export interface ProjectRunSettings extends ProjectPreviewSettings {
 export interface ProjectAgentActivity {
   projectId: string;
   status: Extract<AgentStatus, "running" | "cancelling">;
+  /** Number of active conversations currently running in this project. */
+  activeCount?: number;
+  /** Conversations currently running or cancelling in this project. */
+  conversationIds?: string[];
 }
 
 export interface ProjectActivitySnapshot {
@@ -1433,6 +1437,8 @@ export interface TurnChanges {
   kept?: number;
   /** The project's file history from before this turn was cleared, so its files can no longer be shown, undone or reapplied. */
   cleared?: boolean;
+  /** Another conversation ran concurrently in this project during this turn, so whole-folder undo is skipped. */
+  concurrent?: boolean;
 }
 
 export interface CheckpointChangeItem {
@@ -1727,7 +1733,7 @@ export interface RuntimeEventData {
   "preview.tuning": GameTuningState;
   "agent.started": { prompt: string; source?: PromptSource; mentions?: PluginMention[]; images?: PromptImage[]; attachments?: ConversationAttachment[]; contexts?: PromptContextLabel[]; revision?: "last-turn" };
   "checkpoint.created": { checkpointId: string };
-  "checkpoint.completed": { checkpointId: string } & Pick<TurnChanges, "files" | "items">;
+  "checkpoint.completed": { checkpointId: string } & Pick<TurnChanges, "files" | "items" | "concurrent">;
   "workspace.restored": { version: string; changed: string[]; recovery?: boolean; checkpointId?: string };
   "workspace.undone": { checkpointId: string; kept: number; undone?: boolean };
   "workspace.reapplied": { checkpointId: string; undone: boolean; kept: number };

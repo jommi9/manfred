@@ -1,6 +1,6 @@
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { HOOK_FILES_MAX } from "../shared/plugin-hooks.js";
-import { isAccountRuntimeId, isAgentRuntimeId, type ApprovalDecision, type AgentAccountProfileStatus } from "../shared/agent-runtimes.js";
+import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import {
   Play,
   Plug,
@@ -8,12 +8,12 @@ import {
   Download,
   FolderOpen,
   Spinner,
-  MessageSquarePlus,
   ChatSquare,
   Code,
   FileDocument,
   GalleryWide,
   Gamepad2,
+  Headphones,
   Layers3,
   LayoutGrid,
   Settings,
@@ -28,9 +28,7 @@ import {
 import { createPortal } from "react-dom";
 import { observeWorkspaceVersion, workspaceVersion } from "./workspace-version.js";
 import {
-  Activity,
   useEffect,
-  useLayoutEffect,
   useCallback,
   useMemo,
   useReducer,
@@ -43,10 +41,8 @@ import {
 import { previewElementContext } from "../shared/preview-element-context.js";
 import { isProgressLink } from "../shared/extension-host-protocol.js";
 import { publicationOf } from "../shared/publish-v1.js";
-import { isAppProjectType } from "./project-types.js";
-import type { PlaytestNote, AgentContextUsage, AgentModel, AgentReasoningLevel, CheckpointChangeItem, ConversationCapabilities, ConversationDetail, ConversationSummary, LimitResume, PendingPrompt, PluginMention, PromptAttachment, PromptContext, PromptImage, PromptMode, PromptReference, QuestionnaireResponse, RuntimeEvent, RuntimeEventData, ThreadItem } from "../shared/contracts.js";
+import type { PlaytestNote, CheckpointChangeItem, ConversationCapabilities, ConversationDetail, ConversationSummary, PluginMention, PromptAttachment, PromptContext, PromptImage, PromptMode, PromptReference, RuntimeEvent, RuntimeEventData, ThreadItem } from "../shared/contracts.js";
 import { MAX_NOTE_PICTURES, playtestNotesPrompt } from "./playtest-notes-panel.js";
-import { findAgentModel, preferredAgentModel } from "../shared/agent-models.js";
 import { isWebRuntimeProjectType, supportsWebPreview } from "../shared/project-runtime.js";
 import {
   ApiError,
@@ -56,15 +52,8 @@ import {
   renameProject,
   releasePreview,
   stopPreview,
-  answerApproval,
-  answerQuestionnaire,
-  holdQuestionnaire,
-  cancelPrompt,
-  compactConversation,
   createConversation,
-  branchConversation,
   getConversation,
-  getConversationContextUsage,
   getConversationCapabilities,
   turnOnProjectPlugin,
   setProjectPlugin,
@@ -75,24 +64,12 @@ import {
   getUnfinishedRestore,
   listConversations,
   publishProject,
-  removePendingPrompt,
-  removeScheduledMessage,
-  scheduleMessage,
   renameConversation,
   archiveConversation,
-  listArchivedConversations,
   unarchiveConversation,
-  deleteArchivedConversation,
   reapplyCheckpoint,
   restoreUnfinished,
-  reviseLastPrompt,
   sendPrompt,
-  steerPendingPrompt,
-  setConversationModel,
-  setConversationAccountProfile,
-  listAccountProfiles,
-  MODELS_CHANGED_EVENT,
-  setConversationReasoning,
   startPreview,
   subscribeToProject,
   undoCheckpoint,
@@ -121,8 +98,6 @@ import {
   reportProjectPluginError,
   undoProjectPluginChange,
   type PluginPanel,
-  skipLimitResume,
-  updateAgentRuntime,
   makeProjectPluginShared,
   answerDraftCapture,
   answerPluginPanelCapture,
@@ -132,35 +107,31 @@ import {
   listPlaytestNotes,
   takePlaytestNoteForChat,
 } from "./api.js";
-import { AgentAccountMenu } from "./agent-account-menu.js";
 import { PluginLogDialog } from "./plugin-log.js";
-import { ConversationMenu } from "./conversation-menu.js";
-import { ConversationInstructionsDialog } from "./conversation-instructions-dialog.js";
 import { ProjectPluginsSheet } from "./project-plugins-sheet.js";
 import { ProjectSettings, type ProjectSettingsSlot, type ProjectSettingsTab } from "./project-settings.js";
 import { AgentTimeline } from "./agent-timeline.js";
 import type { TurnChangesControls } from "./turn-changes.js";
 import { CodingWorkspace, WorkspaceCodeView } from "./coding-workspace.js";
-import { Composer, type ComposerDraft } from "./composer.js";
-import { useViewedProjectResult } from "./project-attention.js";
+import type { ComposerDraft } from "./composer.js";
+import { ChatPane } from "./chat-pane.js";
+import { useConversationAttentionLookup } from "./project-attention.js";
+import { useProjectRunningConversations } from "./use-project-activity.js";
 import { FloatingChat } from "./floating-chat.js";
 import { composerDrafts } from "./composer-drafts.js";
 import { appendAttachments, attachmentFiles, imageAttachment } from "./composer-attachments.js";
 import { canvasDocumentPath } from "../shared/canvas-document.js";
-import { QuestionnaireCard } from "./questionnaire-card.js";
-import { ApprovalCard } from "./approval-card.js";
 import { notifyPromptSent, useNotificationView } from "./agent-notifications.js";
 import { initialRendererState, rendererReducer } from "./state.js";
-import { useAgentModels } from "./model-selector.js";
 import { useAuth } from "./auth.js";
 import { forgetPendingPublish, rememberPendingPublish, takePendingPublish } from "./pending-publish.js";
 import type { PluginUiConfirm } from "../shared/plugin-ui-protocol.js";
 import type { PublishDetails } from "./publish-dialog.js";
 import { useRuntimeConnection } from "./runtime-connection.js";
 import { ErrorBoundary } from "./error-boundary.js";
-import { createPanelNodes, PanelLayout, PanelMount, place, showPanel, visiblePanels, areaOf, type Layout, type PanelNodes } from "./panel-layout.js";
+import { createPanelNodes, PanelLayout, PanelMount, showPanel, visiblePanels, areaOf, type AreaId, type Layout, type PanelDef, type PanelNodes } from "./panel-layout.js";
 import { PanelTool, PanelTools } from "./panel-tools.js";
-import { fitLayout, gamePanelAddable, homeOf, panelTitle, loadingLayout, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, saveLayout, type OnRequestPanels, type PanelHomes, type PanelId, type SavedLayout, type WorkspacePanel } from "./workspace-layout.js";
+import { chatPanelId, collapseChatLayout, conversationIdOfPanel, expandChatLayout, fitLayout, gamePanelAddable, homeOf, isChatPanel, panelTitle, loadingLayout, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, readProjectChatTabs, saveLayout, saveProjectChatTabs, type OnRequestPanels, type PanelHomes, type PanelId, type ProjectChatTabsState, type SavedLayout, type WorkspacePanel } from "./workspace-layout.js";
 import { announceProjectPluginsChanged, commandPrompt, commandsForSlot, pageCommand, type PluginCommandTarget, pluginPanelId, PluginPanelToolbar, PluginSlotsContext, slashCommands, useProjectPluginContributions } from "./project-plugin-contributions.js";
 import { currentTheme, PluginFrame, PLUGIN_TOAST_LIMIT, PLUGIN_TOAST_WINDOW_MS, rateLimit, type CommandProgress, type PageToolHost, type PluginToolbarRun } from "./plugin-frame.js";
 import { draftSetupId, PANEL_SCREENSHOT_CAPTURE_MS, type PanelCapture } from "../shared/plugin-setup.js";
@@ -179,6 +150,7 @@ import { leave, useLeaveGuard } from "./app-navigation.js";
 import { useCommands } from "./command-menu.js";
 import type { IconComponent } from "./icons.js";
 import { BrowserPanel, type BrowserOpenRequest } from "./browser-panel.js";
+import { SoundLibraryPanel } from "./sound-library-panel.js";
 import type { AppNavigationTarget } from "./routes.js";
 import { language, t } from "./i18n.js";
 
@@ -246,6 +218,7 @@ const PANEL_ICONS: Record<WorkspacePanel, IconComponent> = {
   design: FileDocument,
   code: Code,
   assets: Layers3,
+  sounds: Headphones,
   canvas: GalleryWide,
   plugin: Package,
   browser: WindowFrame,
@@ -302,7 +275,27 @@ export function ProjectShell({
   /** Says why a new project's first message is back in the input box, until a message is sent. */
   const [initialPromptReturned, setInitialPromptReturned] = useState<string>();
   const [creatingConversation, setCreatingConversation] = useState(false);
-  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [chatTabsState, setChatTabsState] = useState<ProjectChatTabsState>(() => readProjectChatTabs(projectId) ?? { tabs: [] });
+  const latestChatTabs = useRef(chatTabsState);
+  latestChatTabs.current = chatTabsState;
+  useEffect(() => {
+    const next = readProjectChatTabs(projectId) ?? { tabs: [] };
+    latestChatTabs.current = next;
+    setChatTabsState(next);
+  }, [projectId]);
+  const updateChatTabs = useCallback((updater: ProjectChatTabsState | ((current: ProjectChatTabsState) => ProjectChatTabsState)) => {
+    setChatTabsState((current) => {
+      const next = typeof updater === "function" ? updater(current) : updater;
+      latestChatTabs.current = next;
+      saveProjectChatTabs(projectId, next);
+      return next;
+    });
+  }, [projectId]);
+  const openConversationsRef = useRef(state.openConversations);
+  openConversationsRef.current = state.openConversations;
+  const loadingTabsRef = useRef(new Set<string>());
+  const focusedConversationRef = useRef(state.conversation?.id);
+  focusedConversationRef.current = state.conversation?.id;
   // The workspace's panels, in the one layout every project shares (see
   // workspace-layout.ts). Each panel's view renders into nodes of its own,
   // which the panel shows.
@@ -328,9 +321,30 @@ export function ProjectShell({
   const opening = useMemo(() => state.project ? openingLayout(offered, homes, onRequest) : undefined, [!!state.project]);
   const current = saved ?? opening;
   const layout = state.project && current ? fitLayout(current, offered, presetLayout("default", offered, homes, onRequest), onRequest) : undefined;
-  const visible = layout ? visiblePanels(layout, new Set(offered)) : [];
-  const chatShown = !layout || visible.includes("chat");
+  const expandedLayout = layout && chatTabsState.tabs.length
+    ? expandChatLayout(layout, chatTabsState.tabs, chatTabsState.activeByArea, state.conversation?.id)
+    : layout;
+  const knownPanelIds = new Set<string>([
+    ...offered,
+    ...chatTabsState.tabs.map((tab) => chatPanelId(tab.conversationId)),
+  ]);
+  const visible = expandedLayout ? visiblePanels(expandedLayout, knownPanelIds) : [];
+  const chatShown = !expandedLayout || visible.some((id) => isChatPanel(id));
   const [nodes] = useState(() => Object.fromEntries(Object.keys(PANEL_ICONS).map((id) => [id, createPanelNodes()])) as Record<WorkspacePanel, PanelNodes>);
+  const chatNodes = useRef(new Map<string, PanelNodes>()).current;
+  const getChatNodes = (id: string): PanelNodes => {
+    let entry = chatNodes.get(id);
+    if (!entry) {
+      entry = createPanelNodes();
+      chatNodes.set(id, entry);
+    }
+    return entry;
+  };
+  const [floatingInputNode] = useState(() => {
+    const node = document.createElement("div");
+    node.className = "chat-input";
+    return node;
+  });
   // A plugin page gets its nodes once its panel is first placed, and keeps
   // them, so moving or closing the panel never reloads the page.
   const pluginNodes = useRef(new Map<PanelId, PanelNodes>()).current;
@@ -373,7 +387,47 @@ export function ProjectShell({
   /** Brings a panel forward, opening it where it belongs if it was closed. */
   function revealPanel(id: PanelId): void {
     const { layout, offered, homes } = latestLayout.current;
-    if (layout && offered.includes(id)) changeLayout(showPanel(layout, id, homeOf(id, homes)));
+    if (isChatPanel(id)) {
+      const targetConv = conversationIdOfPanel(id) ?? focusedConversationRef.current;
+      if (targetConv) {
+        const tabs = latestChatTabs.current;
+        const existing = tabs.tabs.find((tab) => tab.conversationId === targetConv);
+        const baseChatArea = (layout && areaOf(layout, "chat")) ?? "left";
+        const targetArea = existing?.area ?? baseChatArea;
+        if (!existing) {
+          updateChatTabs((prev) => ({
+            tabs: [...prev.tabs, { conversationId: targetConv }],
+            activeByArea: { ...prev.activeByArea, [targetArea]: targetConv },
+          }));
+        } else {
+          updateChatTabs((prev) => ({
+            ...prev,
+            activeByArea: { ...prev.activeByArea, [targetArea]: targetConv },
+          }));
+        }
+        if (layout && offered.includes("chat")) {
+          if (!areaOf(layout, "chat")) changeLayout(showPanel(layout, "chat", "left"));
+          else if (targetArea === baseChatArea) changeLayout(showPanel(layout, "chat", targetArea));
+        }
+        dispatch({ type: "conversation-tab-focused", conversationId: targetConv });
+        return;
+      }
+      if (layout && offered.includes("chat")) changeLayout(showPanel(layout, "chat", "left"));
+      return;
+    }
+    if (layout && offered.includes(id)) {
+      const nextBase = showPanel(layout, id, homeOf(id, homes));
+      const targetArea = areaOf(nextBase, id);
+      if (targetArea && latestChatTabs.current.activeByArea?.[targetArea]) {
+        updateChatTabs((prev) => {
+          if (!prev.activeByArea?.[targetArea]) return prev;
+          const activeByArea = { ...prev.activeByArea };
+          delete activeByArea[targetArea];
+          return { ...prev, activeByArea };
+        });
+      }
+      changeLayout(nextBase);
+    }
     // The Game panel joins once added, then shows on the next render.
     else if (id === "game" && gameAddable && state.project) setGameAddedTo(state.project.id);
   }
@@ -386,9 +440,70 @@ export function ProjectShell({
   useEffect(() => { if (gameAddedTo && gameAddedTo === state.project?.id) revealPanel("game"); }, [gameAddedTo]);
   /** The + menu lists the Game panel a project can add; picking it adds it first. */
   function changeLayoutOrAddGame(next: Layout): void {
-    if (gameAddable && !latestLayout.current.offered.includes("game") && areaOf(next, "game")) revealPanel("game");
-    else changeLayout(next);
+    if (gameAddable && !latestLayout.current.offered.includes("game") && areaOf(next, "game")) {
+      revealPanel("game");
+      return;
+    }
+    const previousBase = latestLayout.current.layout;
+    const previousChatArea = (previousBase && areaOf(previousBase, "chat")) ?? "left";
+    // Re-adding "chat" from the + menu after closing all chat tabs restores the focused conversation.
+    const addedChatArea = areaOf(next, "chat");
+    let normalized = next;
+    if (addedChatArea && !latestChatTabs.current.tabs.length && focusedConversationRef.current) {
+      const convId = focusedConversationRef.current;
+      const pid = chatPanelId(convId);
+      normalized = {
+        ...next,
+        [addedChatArea]: {
+          ...next[addedChatArea],
+          panels: next[addedChatArea].panels.map((p) => p === "chat" ? pid : p),
+          active: next[addedChatArea].active === "chat" ? pid : next[addedChatArea].active,
+        },
+      };
+    }
+    const { base, chatTabs, activeByArea } = collapseChatLayout(normalized, previousChatArea);
+    const prevIds = new Set(latestChatTabs.current.tabs.map((tab) => tab.conversationId));
+    const nextIds = new Set(chatTabs.map((tab) => tab.conversationId));
+    const removed = [...prevIds].filter((id) => !nextIds.has(id));
+    if (chatTabs.length > 0) {
+      updateChatTabs({ tabs: chatTabs, activeByArea });
+      const currentFocused = focusedConversationRef.current;
+      const nextFocused = currentFocused && nextIds.has(currentFocused)
+        ? currentFocused
+        : activeByArea[previousChatArea] ?? Object.values(activeByArea)[0] ?? chatTabs[0]?.conversationId;
+      for (const id of removed) {
+        dispatch({ type: "conversation-tab-closed", conversationId: id, nextConversationId: nextFocused });
+      }
+      if (nextFocused && nextFocused !== currentFocused) {
+        dispatch({ type: "conversation-tab-focused", conversationId: nextFocused });
+        onOpenConversation(nextFocused, true);
+      }
+    } else if (prevIds.size > 0) {
+      // All chat tabs closed — keep the focused conversation loaded for FloatingChat.
+      updateChatTabs({ tabs: [] });
+      for (const id of removed) {
+        if (id !== focusedConversationRef.current) {
+          dispatch({ type: "conversation-tab-closed", conversationId: id });
+        }
+      }
+    }
+    changeLayout(base);
   }
+  const focusChatTab = useCallback((panelId: string) => {
+    const convId = conversationIdOfPanel(panelId);
+    if (!convId) return;
+    const area = expandedLayout ? areaOf(expandedLayout, panelId) : undefined;
+    if (area) {
+      updateChatTabs((prev) => prev.activeByArea?.[area] === convId ? prev : {
+        ...prev,
+        activeByArea: { ...prev.activeByArea, [area]: convId },
+      });
+    }
+    if (convId !== focusedConversationRef.current) {
+      dispatch({ type: "conversation-tab-focused", conversationId: convId });
+      onOpenConversation(convId, true);
+    }
+  }, [expandedLayout, onOpenConversation, updateChatTabs]);
   /** A panel's name and icon; a plugin's panel shows its title with the plugin icon. */
   function panelInfo(id: PanelId): { title: string; icon: IconComponent; source?: string } {
     const plugin = pluginPanels.get(id);
@@ -405,8 +520,6 @@ export function ProjectShell({
   /** Set while a restore or an undo that was cut off has not been taken back, unless the user put the offer aside. */
   const [unfinishedRestore, setUnfinishedRestore] = useState(false);
   const [openFileRequest, setOpenFileRequest] = useState<{ path: string; id: number }>();
-  const [modelChanging, setModelChanging] = useState(false);
-  const [accountProfiles, setAccountProfiles] = useState<AgentAccountProfileStatus[]>([]);
   const [capabilities, setCapabilities] = useState<ConversationCapabilities>(EMPTY_CAPABILITIES);
   const saveDesign = useRef<(() => Promise<void>) | undefined>(undefined);
   const registerDesignSave = useCallback((save: (() => Promise<void>) | undefined) => { saveDesign.current = save; }, []);
@@ -460,47 +573,11 @@ export function ProjectShell({
     if (pluginConfirm && !pluginPanels.has(pluginConfirm.panel)) answerPluginConfirm(false);
   }, [pluginConfirm, plugins.panels]);
   const toast = useToast();
-  const accountRuntime = isAccountRuntimeId(state.settings.model?.provider) ? state.settings.model.provider : undefined;
-  const storedProfileId = accountRuntime ? state.settings.accountProfiles?.[accountRuntime] ?? "system" : "system";
-  const selectedProfileId = accountProfiles.length && !accountProfiles.some((profile) => profile.id === storedProfileId) ? "system" : storedProfileId;
-  const modelCatalog = useAgentModels({
-    enabled: Boolean(state.conversation),
-    agentRuntimes: true,
-    accountProfiles: {
-      "claude-code-cli": state.settings.accountProfiles?.["claude-code-cli"] ?? "system",
-      "codex-cli": state.settings.accountProfiles?.["codex-cli"] ?? "system",
-    },
-  });
-  useEffect(() => {
-    setAccountProfiles([]);
-    if (!accountRuntime) return;
-    let disposed = false;
-    const load = () => void listAccountProfiles(accountRuntime).then((profiles) => { if (!disposed) setAccountProfiles(profiles); }).catch(() => {});
-    load();
-    window.addEventListener("focus", load);
-    window.addEventListener(MODELS_CHANGED_EVENT, load);
-    return () => { disposed = true; window.removeEventListener("focus", load); window.removeEventListener(MODELS_CHANGED_EVENT, load); };
-  }, [accountRuntime]);
-  const selectedModel = state.settings.model;
-  const effectiveModel = selectedModel
-    ? findAgentModel(modelCatalog.models, selectedModel) ?? findAgentModel(modelCatalog.hiddenModels ?? [], selectedModel) ?? selectedModel
-    : preferredAgentModel(modelCatalog.models, undefined, modelCatalog.defaultModel);
+  const runningFromStream = useProjectRunningConversations(projectId, runtime.status === "ready");
+  const attentionLookup = useConversationAttentionLookup(projectId);
   const initialPromptAttempted = useRef(false);
   const unsubscribeEvents = useRef<(() => void) | undefined>(undefined);
-  const timeline = useRef<HTMLDivElement>(null);
-  // The cards that wait on an answer and the composer render into this node,
-  // which moves between the chat panel and the floating bar, so neither a
-  // half-answered question nor a draft is lost on the way.
   const [workspaceTop, setWorkspaceTop] = useState<HTMLElement | null>(null);
-  const [chatInputNode] = useState(() => {
-    const node = document.createElement("div");
-    node.className = "chat-input";
-    return node;
-  });
-  useLayoutEffect(() => {
-    if (chatShown && timeline.current) place(timeline.current, chatInputNode);
-  }, [chatShown, chatInputNode]);
-  const followTimeline = useRef(true);
 
   // Games put their canvas beside their other panels. Their route's design
   // view is the canvas, which it brings forward, and the route follows it.
@@ -662,9 +739,10 @@ export function ProjectShell({
         }
         // A restored conversation lost its later messages. Undo is marked by
         // the event; reloading its conversation could drop a newly started turn.
-        if (event.type === "workspace.restored" && event.conversationId === selectedConversationId) {
-          void getConversation(projectId, selectedConversationId, true)
-            .then((detail) => { if (!disposed) dispatch({ type: "conversation-loaded", detail }); })
+        if (event.type === "workspace.restored" && event.conversationId && (event.conversationId in openConversationsRef.current || event.conversationId === focusedConversationRef.current)) {
+          const restoredId = event.conversationId;
+          void getConversation(projectId, restoredId, true)
+            .then((detail) => { if (!disposed) dispatch({ type: "conversation-tab-loaded", detail, focus: restoredId === focusedConversationRef.current }); })
             .catch(() => {});
         }
         if (event.type === "conversation.renamed") {
@@ -681,15 +759,24 @@ export function ProjectShell({
       onOpen: () => dispatch({ type: "connection", status: "open" }),
       onError: () => dispatch({ type: "connection", status: "reconnecting" }),
       onReset: async () => {
-        const [project, detail] = await Promise.all([getProject(projectId), getConversation(projectId, selectedConversationId, true)]);
-        if (disposed) return detail;
-        // The reloaded conversation already holds the text still waiting.
+        const focusedId = focusedConversationRef.current ?? selectedConversationId;
+        const openIds = [...new Set([focusedId, ...latestChatTabs.current.tabs.map((tab) => tab.conversationId)])];
+        const [project, ...details] = await Promise.all([
+          getProject(projectId),
+          ...openIds.map((id) => getConversation(projectId, id, true)),
+        ]);
+        const primary = details[0]!;
+        if (disposed) return primary;
+        // The reloaded conversations already hold the text still waiting.
         dropText();
         setWorkspaceEpoch(workspaceVersion(projectId));
         void getUnfinishedRestore(projectId).then((pending) => { if (!disposed) setUnfinishedRestore(pending); }).catch(() => {});
-        dispatch({ type: "initialized", project, detail });
+        dispatch({ type: "initialized", project, detail: primary });
+        for (const extra of details.slice(1)) {
+          dispatch({ type: "conversation-tab-loaded", detail: extra, focus: false });
+        }
         setWorkspaceRevision((value) => value + 1);
-        return detail;
+        return primary;
       },
     });
     unsubscribeEvents.current = () => { disposed = true; dropText(); unsubscribe(); };
@@ -714,23 +801,45 @@ export function ProjectShell({
           return;
         }
         setConversations(availableConversations);
+        const availableIds = new Set(availableConversations.map((item) => item.id));
         const requestedConversation = availableConversations.find((item) => item.id === conversationId);
         let selected = requestedConversation ?? availableConversations[0];
         if (!selected) {
           selected = await createConversation(projectId);
+          availableIds.add(selected.id);
         }
         if (disposed) return;
         if (!requestedConversation) {
           if (availableConversations.length === 0) setConversations([selected]);
           onOpenConversation(selected.id, true);
         }
-        const detail = await getConversation(projectId, selected.id);
+        // Restore persisted open chat tabs for this project, keeping only conversations that still exist.
+        const stored = readProjectChatTabs(projectId);
+        const restoredTabs = (stored?.tabs ?? []).filter((tab) => availableIds.has(tab.conversationId));
+        if (!restoredTabs.some((tab) => tab.conversationId === selected.id)) {
+          restoredTabs.push({ conversationId: selected.id });
+        }
+        const selectedTab = restoredTabs.find((tab) => tab.conversationId === selected.id);
+        const selectedArea = selectedTab?.area ?? "left";
+        const nextTabsState: ProjectChatTabsState = {
+          tabs: restoredTabs,
+          activeByArea: { ...stored?.activeByArea, [selectedArea]: selected.id },
+        };
+        updateChatTabs(nextTabsState);
+        const otherIds = restoredTabs.map((tab) => tab.conversationId).filter((id) => id !== selected.id);
+        const [detail, ...otherDetails] = await Promise.all([
+          getConversation(projectId, selected.id),
+          ...otherIds.map((id) => getConversation(projectId, id).catch(() => undefined)),
+        ]);
         if (disposed) return;
         dispatch({
           type: "initialized",
           project,
           detail,
         });
+        for (const other of otherDetails) {
+          if (other) dispatch({ type: "conversation-tab-loaded", detail: other, focus: false });
+        }
         subscribe(detail);
         if (runtime.recovered) setWorkspaceRevision((value) => value + 1);
       } catch (error) {
@@ -755,14 +864,52 @@ export function ProjectShell({
     return () => { clearInterval(timer); void releasePreview(projectId, leaseId).catch(() => {}); };
   }, [projectId, previewSupported, unfinishedRestore, runtime.generation, runtime.status]);
 
+  const openChatTab = useCallback(async (targetConversationId: string, preferredArea?: AreaId, replace = false): Promise<void> => {
+    const base = latestLayout.current.layout;
+    const baseChatArea = (base && areaOf(base, "chat")) ?? "left";
+    const existingTab = latestChatTabs.current.tabs.find((tab) => tab.conversationId === targetConversationId);
+    const targetArea = existingTab?.area ?? preferredArea ?? baseChatArea;
+    updateChatTabs((prev) => {
+      const exists = prev.tabs.some((tab) => tab.conversationId === targetConversationId);
+      const tabs = exists
+        ? prev.tabs
+        : [...prev.tabs, targetArea === baseChatArea ? { conversationId: targetConversationId } : { conversationId: targetConversationId, area: targetArea }];
+      return {
+        tabs,
+        activeByArea: { ...prev.activeByArea, [targetArea]: targetConversationId },
+      };
+    });
+    if (base && latestLayout.current.offered.includes("chat")) {
+      if (!areaOf(base, "chat")) changeLayout(showPanel(base, "chat", targetArea));
+      else if (targetArea === baseChatArea && base[baseChatArea].active !== "chat") changeLayout(showPanel(base, "chat", baseChatArea));
+    }
+    if (targetConversationId in openConversationsRef.current) {
+      dispatch({ type: "conversation-tab-focused", conversationId: targetConversationId });
+      if (targetConversationId !== routeConversation.current) onOpenConversation(targetConversationId, replace);
+      return;
+    }
+    if (targetConversationId !== routeConversation.current) onOpenConversation(targetConversationId, replace);
+    if (loadingTabsRef.current.has(targetConversationId)) return;
+    loadingTabsRef.current.add(targetConversationId);
+    try {
+      const detail = await getConversation(projectId, targetConversationId);
+      if (detail?.conversation) dispatch({ type: "conversation-tab-loaded", detail, focus: true });
+    } catch (error) {
+      dispatch({ type: "notice", message: errorMessage(error) });
+    } finally {
+      loadingTabsRef.current.delete(targetConversationId);
+    }
+  }, [projectId, onOpenConversation, updateChatTabs]);
+
   useEffect(() => {
-    if (!state.project || state.phase !== "ready" || !conversationId || state.conversation?.id === conversationId) return;
+    if (!state.project || state.phase !== "ready" || !conversationId || state.conversation?.id === conversationId || loadingTabsRef.current.has(conversationId)) return;
     let disposed = false;
-    async function loadSelectedConversation() {
+    async function syncRouteConversation() {
+      if (conversationId! in openConversationsRef.current) {
+        await openChatTab(conversationId!, undefined, true);
+        return;
+      }
       try {
-        unsubscribeEvents.current?.();
-        unsubscribeEvents.current = undefined;
-        dispatch({ type: "connection", status: "connecting" });
         const availableConversations = await listConversations(projectId);
         if (disposed) return;
         setConversations(availableConversations);
@@ -772,19 +919,14 @@ export function ProjectShell({
           if (selected) onOpenConversation(selected.id, true);
           return;
         }
-        const detail = await getConversation(projectId, requestedConversation.id);
-        if (!disposed) dispatch({
-          type: "conversation-loaded",
-          detail,
-        });
-        if (!disposed) subscribe(detail);
+        await openChatTab(requestedConversation.id, undefined, true);
       } catch (error) {
-        if (!disposed) dispatch({ type: "fatal", message: errorMessage(error) });
+        if (!disposed) dispatch({ type: "notice", message: errorMessage(error) });
       }
     }
-    void loadSelectedConversation();
+    void syncRouteConversation();
     return () => { disposed = true; };
-  }, [projectId, conversationId, state.project?.id, state.phase, state.conversation?.id]);
+  }, [projectId, conversationId, state.project?.id, state.phase, state.conversation?.id, openChatTab]);
 
   useEffect(() => {
     const project = state.project;
@@ -850,48 +992,24 @@ export function ProjectShell({
     onInitialPromptHandled?.();
   }
 
-  useEffect(() => {
-    const element = timeline.current;
-    if (element && followTimeline.current && chatShown) {
-      const frame = requestAnimationFrame(() => { element.scrollTop = element.scrollHeight; });
-      return () => cancelAnimationFrame(frame);
+  const activeConversationIds = useMemo(() => {
+    const ids = new Set<string>(runningFromStream);
+    for (const [id, pane] of Object.entries(state.openConversations)) {
+      const running = pane.agent.status === "running" || pane.agent.status === "cancelling"
+        || pane.turns.some((turn) => turn.status === "inProgress");
+      if (running) ids.add(id);
     }
-  }, [state.turns, chatShown]);
-
-  useEffect(() => {
-    const element = timeline.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      if (followTimeline.current) element.scrollTop = element.scrollHeight;
-    });
-    // The composer and cards sit in a node without a box of its own; watch them.
-    for (const child of element.children) {
-      for (const box of child === chatInputNode ? child.children : [child]) observer.observe(box);
+    if (state.conversation?.id && (state.agent.status === "running" || state.agent.status === "cancelling")) {
+      ids.add(state.conversation.id);
     }
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [state.conversation?.id, state.agent.status, chatShown]);
-
-  useEffect(() => {
-    const project = state.project;
-    const busy = sendingInitialPrompt ||
-      state.agent.status === "running" || state.agent.status === "cancelling";
-    if (runtime.recovered || !project || !isWebRuntimeProjectType(project.type) || auth.state.status !== "signed-in" || state.phase !== "ready" || publishing || busy) return;
-    const pending = takePendingPublish(sessionStorage, project.id);
-    if (pending) void publish(pending).catch(() => undefined);
-  }, [auth.state.status, state.phase, state.project?.id, state.project?.type, state.agent.status, sendingInitialPrompt, publishing]);
-
-  useNotificationView(state.project?.id, state.conversation?.id);
-  const viewResult = useViewedProjectResult(projectId, state.conversation?.id, state.eventEpoch, state.lastEventId,
-    state.phase === "ready" && state.connection === "open" && runtime.status === "ready" && chatShown, followTimeline);
+    return ids;
+  }, [runningFromStream, state.openConversations, state.conversation?.id, state.agent.status]);
 
   const project = state.project;
   const conversation = state.conversation;
   const publishDialogStatus = publishDialog?.projectId === project?.id ? publishDialog?.status : undefined;
 
-  const displayedModel = state.settings.model ?? modelCatalog.defaultModel ?? modelCatalog.models[0];
   const activeTurn = state.turns.findLast((turn) => turn.status === "inProgress");
-  const items = state.turns.flatMap((turn) => turn.items);
   const questionnaire = activeTurn?.items.find((item): item is Extract<ThreadItem, { type: "userInputRequest" }> => (
     item.type === "userInputRequest" && item.status === "inProgress"
   ));
@@ -899,13 +1017,16 @@ export function ProjectShell({
     item.type === "approvalRequest" && item.status === "inProgress"
   ));
   const approval = approvals[0];
-  const approvalAgent = approval ? modelCatalog.models.find((model) => model.provider === state.settings.model?.provider)?.providerName : undefined;
   const currentConversationBusy = Boolean(activeTurn);
-  const agentBusy = sendingInitialPrompt || currentConversationBusy || state.agent.status === "running" || state.agent.status === "cancelling";
-  const activePlanItem = activeTurn
-    ? activeTurn.items.findLast((item) => item.type === "plan")
-    : undefined;
-  const activePlan = activePlanItem?.type === "plan" ? activePlanItem.plan : undefined;
+  const agentBusy = sendingInitialPrompt || activeConversationIds.size > 0;
+
+  useEffect(() => {
+    if (runtime.recovered || !project || !isWebRuntimeProjectType(project.type) || auth.state.status !== "signed-in" || state.phase !== "ready" || publishing || agentBusy) return;
+    const pending = takePendingPublish(sessionStorage, project.id);
+    if (pending) void publish(pending).catch(() => undefined);
+  }, [auth.state.status, state.phase, project?.id, project?.type, agentBusy, publishing]);
+
+  useNotificationView(state.project?.id, state.conversation?.id);
 
   const canvasOpen = designShown || project?.type === "asset-canvas";
   // The canvas's selection goes with the message while the canvas shows.
@@ -925,7 +1046,8 @@ export function ProjectShell({
 
   // Sending gives a conversation with no model the one its picker shows; read it back so the controls follow it.
   function readStartingSettings(projectId: string, conversationId: string): void {
-    if (state.settings.model) return;
+    const existing = openConversationsRef.current[conversationId]?.settings.model ?? state.settings.model;
+    if (existing) return;
     void getConversation(projectId, conversationId)
       .then((detail) => dispatch({ type: "conversation-settings", conversationId, settings: detail.settings }))
       .catch(() => undefined);
@@ -933,7 +1055,6 @@ export function ProjectShell({
 
   async function submitPrompt(nextPrompt: string, mentions: PluginMention[], images: PromptImage[], mode: PromptMode, attachments: PromptAttachment[] = [], references: PromptReference[] = [], designContexts: PromptContext[] = []): Promise<boolean> {
     if (!project || !conversation) return false;
-    followTimeline.current = true;
     dispatch({ type: "notice", message: undefined });
     try {
       await saveDesign.current?.();
@@ -961,78 +1082,6 @@ export function ProjectShell({
     return true;
   }
 
-  async function compactCurrentConversation(instructions?: string): Promise<void> {
-    if (!project || !conversation || agentBusy || state.connection !== "open") return;
-    dispatch({ type: "notice", message: undefined });
-    try {
-      await compactConversation(project.id, conversation.id, instructions);
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-    }
-  }
-
-  async function currentContextUsage(passive = false): Promise<AgentContextUsage | undefined> {
-    if (!project || !conversation) return undefined;
-    return getConversationContextUsage(project.id, conversation.id, passive);
-  }
-
-  const limitProvider = state.settings.model?.provider;
-  const [limitResume, setLimitResume] = useState<LimitResume>();
-  const [limitResumeRevision, reviseLimitResume] = useReducer((revision: number) => revision + 1, 0);
-  // Any of these can end the continue, so what was read before no longer holds.
-  const limitResumeKey = JSON.stringify([conversation?.id, state.turns.findLast((turn) => turn.status === "failed")?.id, currentConversationBusy, restoring, limitProvider, selectedProfileId]);
-  useEffect(() => setLimitResume(undefined), [limitResumeKey]);
-  useEffect(() => {
-    let disposed = false;
-    void currentContextUsage(true).then((usage) => { if (!disposed) setLimitResume(usage?.limitResume); }).catch(() => {});
-    return () => { disposed = true; };
-  }, [limitResumeKey, limitResumeRevision]);
-
-  const changeLimitResume = useCallback((change: Promise<unknown>): void => {
-    void change.then(reviseLimitResume).catch((error) => dispatch({ type: "notice", message: errorMessage(error) }));
-  }, []);
-  const onLimitResumeChange = useCallback((on: boolean): void => {
-    if (isAgentRuntimeId(limitProvider)) changeLimitResume(updateAgentRuntime(limitProvider, { autoContinue: on }));
-  }, [limitProvider, changeLimitResume]);
-
-  async function respondToApproval(decision: ApprovalDecision): Promise<boolean> {
-    if (!project || !conversation || !approval) return false;
-    try {
-      await answerApproval(project.id, conversation.id, approval.requestId, decision);
-      return true;
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-      return false;
-    }
-  }
-
-  async function respondToQuestionnaire(answers: QuestionnaireResponse[], cancelled = false): Promise<boolean> {
-    if (!project || !conversation || !questionnaire) return false;
-    try {
-      await answerQuestionnaire(project.id, conversation.id, {
-        requestId: questionnaire.requestId,
-        ...(cancelled ? { cancelled: true } : { answers }),
-      });
-      return true;
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-      return false;
-    }
-  }
-
-  const revisePrompt = useCallback(async (nextPrompt: string): Promise<boolean> => {
-    if (!project || !conversation || agentBusy || state.pendingPrompts.length > 0 || state.connection !== "open") return false;
-    followTimeline.current = true;
-    dispatch({ type: "notice", message: undefined });
-    try {
-      await reviseLastPrompt(project.id, conversation.id, nextPrompt);
-      return true;
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-      return false;
-    }
-  }, [project, conversation, agentBusy, state.pendingPrompts.length, state.connection]);
-
   const loadedConversationId = conversation?.id;
   const turnChangesDisabled = agentBusy || restoring || unfinishedRestore || publishing || state.connection !== "open";
   const turnChanges = useMemo((): TurnChangesControls | undefined => {
@@ -1058,39 +1107,6 @@ export function ProjectShell({
       reapply: change(reapplyCheckpoint),
     };
   }, [projectId, loadedConversationId, turnChangesDisabled]);
-
-  async function stopAgent() {
-    const turnId = activeTurn?.id;
-    if (!project || !conversation || !turnId || !currentConversationBusy) return;
-    try {
-      await cancelPrompt(project.id, conversation.id, turnId);
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-    }
-  }
-
-  async function conversationAction(action: (projectId: string, conversationId: string) => Promise<void>): Promise<boolean> {
-    if (!project || !conversation) return false;
-    try {
-      await action(project.id, conversation.id);
-      return true;
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-      return false;
-    }
-  }
-
-  function removeFollowUp(turnId: string): Promise<boolean> {
-    return conversationAction((projectId, conversationId) => removePendingPrompt(projectId, conversationId, turnId));
-  }
-
-  function steerFollowUp(turnId: string): Promise<boolean> {
-    return conversationAction((projectId, conversationId) => steerPendingPrompt(projectId, conversationId, turnId));
-  }
-
-  async function editFollowUp(item: PendingPrompt): Promise<boolean> {
-    return removeFollowUp(item.turnId);
-  }
 
   async function restartPreview(updated = project, reinstall = false) {
     if (!updated || updated.preview.status === "starting") return;
@@ -1129,7 +1145,7 @@ export function ProjectShell({
     }
   }
 
-  async function newConversation() {
+  async function newConversation(preferredArea?: AreaId) {
     if (!project || creatingConversation) return;
     setCreatingConversation(true);
     dispatch({ type: "notice", message: undefined });
@@ -1137,77 +1153,13 @@ export function ProjectShell({
       // A new conversation stays with the coding agent the person was using; otherwise it takes the default model.
       const current = state.settings.model;
       const created = await createConversation(project.id, current && isAgentRuntimeId(current.provider) ? current : undefined);
+      setConversations((items) => [created, ...items.filter((item) => item.id !== created.id)]);
       setCreatingConversation(false);
-      onOpenConversation(created.id);
+      await openChatTab(created.id, preferredArea);
     } catch (error) {
       dispatch({ type: "notice", message: errorMessage(error) });
       setCreatingConversation(false);
     }
-  }
-
-  async function changeAccountProfile(profileId: string) {
-    if (!project || !conversation || !accountRuntime || agentBusy || modelChanging) return;
-    setModelChanging(true);
-    try {
-      const changed = await setConversationAccountProfile(project.id, conversation.id, accountRuntime, profileId);
-      dispatch({ type: "conversation-settings", settings: {
-        ...state.settings,
-        accountProfiles: { ...state.settings.accountProfiles, [accountRuntime]: profileId },
-        ...(changed.model ? { model: changed.model, nativeReasoningLevel: changed.nativeReasoningLevel } : {}),
-      } });
-    } catch (error) { dispatch({ type: "notice", message: errorMessage(error) }); }
-    finally { setModelChanging(false); }
-  }
-
-  async function changeModel(model: AgentModel) {
-    if (!project || !conversation || agentBusy || modelChanging) return;
-    setModelChanging(true);
-    dispatch({ type: "notice", message: undefined });
-    try {
-      const settings = await setConversationModel(project.id, conversation.id, model);
-      dispatch({ type: "conversation-settings", settings });
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-    } finally {
-      setModelChanging(false);
-    }
-  }
-
-  const branchChat = useCallback(async (entryId: string) => {
-    if (!project || !conversation || creatingConversation || !window.confirm(t("timeline.branchConfirm"))) return;
-    setCreatingConversation(true);
-    dispatch({ type: "notice", message: undefined });
-    try {
-      const created = await branchConversation(project.id, conversation.id, entryId);
-      onOpenConversation(created.id);
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-    } finally { setCreatingConversation(false); }
-  }, [project?.id, conversation?.id, creatingConversation, onOpenConversation]);
-
-  async function changeReasoning(level: AgentReasoningLevel) {
-    if (!project || !conversation || agentBusy || modelChanging) return;
-    setModelChanging(true);
-    dispatch({ type: "notice", message: undefined });
-    try {
-      const reasoningLevel = await setConversationReasoning(project.id, conversation.id, level);
-      if (!displayedModel) return;
-      dispatch({ type: "conversation-settings", settings: { model: displayedModel, reasoningLevel } });
-    } catch (error) {
-      dispatch({ type: "notice", message: errorMessage(error) });
-    } finally {
-      setModelChanging(false);
-    }
-  }
-
-  async function changeNativeReasoning(level: string) {
-    if (!project || !conversation || !displayedModel || agentBusy || modelChanging) return;
-    setModelChanging(true);
-    try {
-      const nativeReasoningLevel = await setConversationReasoning(project.id, conversation.id, level);
-      dispatch({ type: "conversation-settings", settings: { model: displayedModel, nativeReasoningLevel } });
-    } catch (error) { dispatch({ type: "notice", message: errorMessage(error) }); }
-    finally { setModelChanging(false); }
   }
 
   async function rename(conversationId: string, title: string): Promise<void> {
@@ -1216,15 +1168,26 @@ export function ProjectShell({
     setConversations((items) => items.map((item) => item.id === renamed.id ? renamed : item));
   }
 
-  // An archived conversation leaves the list; the one open moves to the next.
+  // An archived conversation leaves the list and closes its tab; if focused, move to another open tab or conversation.
   async function archive(conversationId: string): Promise<void> {
     if (!project) return;
     await archiveConversation(project.id, conversationId);
     setConversations((items) => items.filter((item) => item.id !== conversationId));
-    // Another conversation opened while this one was archived stays open.
+    const remainingTabs = latestChatTabs.current.tabs.filter((tab) => tab.conversationId !== conversationId);
+    const nextOpen = remainingTabs[0]?.conversationId;
+    dispatch({ type: "conversation-tab-closed", conversationId, nextConversationId: nextOpen });
+    if (remainingTabs.length !== latestChatTabs.current.tabs.length) {
+      updateChatTabs((prev) => {
+        const activeByArea: Partial<Record<AreaId, string>> = {};
+        for (const [area, activeId] of Object.entries(prev.activeByArea ?? {}) as Array<[AreaId, string]>) {
+          if (activeId !== conversationId) activeByArea[area] = activeId;
+        }
+        return { tabs: remainingTabs, activeByArea };
+      });
+    }
     if (conversationId !== routeConversation.current) return;
-    const next = latestConversations.current.find((item) => item.id !== conversationId);
-    if (next) onOpenConversation(next.id, true);
+    const next = nextOpen ?? latestConversations.current.find((item) => item.id !== conversationId)?.id;
+    if (next) await openChatTab(next, undefined, true);
     else await newConversation();
   }
 
@@ -1579,10 +1542,11 @@ export function ProjectShell({
     if (codeBeside) revealPanel("code");
     setOpenFileRequest((current) => ({ path, id: (current?.id ?? 0) + 1 }));
   }, [codeBeside]);
-  const addToChat = useCallback((text: string) => {
-    if (!conversation) return;
-    composerDrafts.get({ projectId, conversationId: conversation.id }).update({ reference: { text } });
-  }, [projectId, conversation?.id]);
+  const addToChat = useCallback((text: string, targetConversationId?: string) => {
+    const id = targetConversationId ?? focusedConversationRef.current;
+    if (!id) return;
+    composerDrafts.get({ projectId, conversationId: id }).update({ reference: { text } });
+  }, [projectId]);
 
   // The design document panel shows whether the next message references it.
   const [referencedDocument, setReferencedDocument] = useState<string>();
@@ -1801,97 +1765,99 @@ export function ProjectShell({
       run: () => void runProjectPluginCommand(command),
     })),
   ] : []);
-  // The cards that wait on an answer and the composer: in the chat panel, or
-  // in the floating bar over the middle while the panel is closed.
-  const chatInput = createPortal(<>
-    {approval ? (
-      <ApprovalCard
-        request={approval}
-        agentName={approvalAgent}
-        waiting={approvals.length - 1}
-        onDecide={respondToApproval}
-      />
-    ) : null}
+  const codingVisible = new Set(visible.flatMap((id): CodingView[] => id === "game" ? ["preview"] : id === "design" || id === "canvas" || id === "code" || id === "assets" ? [id] : []));
+  const pluginComposerCommands = useMemo(() => ({
+    slash: slashCommands(plugins.commands, plugins.when),
+    add: commandsForSlot(plugins.commands, "composer.add", plugins.when),
+  }), [plugins.commands, plugins.when]);
+  const saveCurrentDesign = useCallback(async () => { await saveDesign.current?.(); }, []);
+  const handleRemoveContext = useCallback((key: string) => {
+    if (key === designChipKey) setDismissedDesign(key);
+    else if (shownPanelContexts.some((item) => item.key === key)) setDismissedPanelContexts((current) => new Set(current).add(key));
+    else if (previewPicks.some((item) => item.key === key)) setPreviewPicks((current) => current.filter((item) => item.key !== key));
+  }, [designChipKey, shownPanelContexts, previewPicks]);
+  const handleConsumePreviewPicks = useCallback((picks: Array<{ key: string; context: PromptContext }>) => {
+    setPreviewPicks((current) => current.filter((item) => !picks.includes(item)));
+  }, []);
 
-    {questionnaire ? (
-      <QuestionnaireCard
-        request={questionnaire}
-        onInteract={async () => {
-          if (!project || !conversation) return false;
-          try { await holdQuestionnaire(project.id, conversation.id, questionnaire.requestId); return true; }
-          catch (error) { dispatch({ type: "notice", message: errorMessage(error) }); return false; }
-        }}
-        onSubmit={(answers) => respondToQuestionnaire(answers)}
-        onSkip={() => respondToQuestionnaire([], true)}
-      />
-    ) : null}
+  const chatTabStatus = (id: string): PanelDef["status"] => {
+    const pane = state.openConversations[id];
+    const turn = pane?.turns.findLast((item) => item.status === "inProgress");
+    const waiting = Boolean(turn?.items.some((item) => (
+      (item.type === "approvalRequest" && item.status === "inProgress")
+      || (item.type === "userInputRequest" && item.status === "inProgress" && item.blocking !== false)
+    ))) || attentionLookup(id) === "waiting";
+    if (waiting) return "waiting";
+    if (activeConversationIds.has(id)) return "running";
+    if (attentionLookup(id) === "unread") return "unread";
+    return undefined;
+  };
 
-    {unfinishedRestore ? <UnfinishedRestoreBanner
+  const chatTabTitle = (id: string): string => {
+    const summary = state.openConversations[id]?.conversation ?? conversations.find((item) => item.id === id);
+    const title = summary?.title;
+    return !title || title === "New conversation" ? t("conversations.untitled") : title;
+  };
+
+  const panelDefs: PanelDef[] = !project
+    ? [{ id: "chat", title: panelTitle("chat"), icon: <ChatSquare size="sm" />, home: "left", content: <PanelMount nodes={nodes.chat} /> }]
+    : [
+        ...(chatTabsState.tabs.length
+          ? chatTabsState.tabs.map((tab): PanelDef => {
+              const id = chatPanelId(tab.conversationId);
+              const target = getChatNodes(tab.conversationId);
+              return {
+                id,
+                title: chatTabTitle(tab.conversationId),
+                icon: <ChatSquare size="sm" />,
+                status: chatTabStatus(tab.conversationId),
+                home: tab.area ?? "left",
+                content: <PanelMount nodes={target} />,
+              };
+            })
+          : [{
+              id: "chat",
+              title: panelTitle("chat"),
+              icon: <ChatSquare size="sm" />,
+              home: "left" as const,
+              content: <PanelMount nodes={nodes.chat} />,
+            }]),
+        ...listed.filter((id) => id !== "chat").map((id): PanelDef => {
+          const { title, icon: Icon, source } = panelInfo(id);
+          const target = pluginPanels.has(id) ? pluginNodes.get(id) : nodes[id as WorkspacePanel];
+          return {
+            id,
+            title,
+            icon: <Icon size={14} />,
+            home: homeOf(id, homes),
+            ...(source ? { source } : {}),
+            content: target ? <PanelMount nodes={target} /> : null,
+          };
+        }),
+      ];
+
+  const renderedChatIds = chatTabsState.tabs.length
+    ? chatTabsState.tabs.map((tab) => tab.conversationId)
+    : conversation?.id ? [conversation.id] : [];
+
+  const resetWorkspaceLayout = useCallback(() => {
+    const { offered, homes } = latestLayout.current;
+    const focusedId = focusedConversationRef.current;
+    updateChatTabs((prev) => ({
+      tabs: prev.tabs.map(({ conversationId }) => ({ conversationId })),
+      ...(focusedId ? { activeByArea: { left: focusedId } } : {}),
+    }));
+    changeLayout(presetLayout("default", offered, homes, onRequest));
+  }, [onRequest, updateChatTabs]);
+
+  const unfinishedBannerNode = unfinishedRestore ? (
+    <UnfinishedRestoreBanner
       projectId={projectId}
       disabled={agentBusy || state.connection !== "open"}
       workspaceRevision={workspaceRevision}
       onClose={() => setUnfinishedRestore(false)}
-    /> : null}
-    {!questionnaire || questionnaire.blocking === false ? <Composer
-      key={conversation?.id}
-      projectId={project?.id}
-      conversationId={conversation?.id}
-      supportsDesign={project?.type !== "asset-canvas" && !workspace}
-      placeholder={workspace?.placeholder}
-      conversationReady={Boolean(conversation) && state.connection === "open"}
-      running={currentConversationBusy}
-      stopping={state.agent.status === "cancelling" || sendingInitialPrompt}
-      pendingPrompts={state.pendingPrompts}
-      scheduledMessages={state.scheduledMessages}
-      plan={activePlan}
-      notice={state.connection === "reconnecting" ? t("projectShell.reconnecting") : state.notice}
-      status={initialPromptReturned}
-      limitResumeArmed={limitResume?.state === "armed"}
-      onSkipLimitResume={() => { if (project && conversation) changeLimitResume(skipLimitResume(project.id, conversation.id)); }}
-      models={modelCatalog.models}
-      modelStatus={modelCatalog.status}
-      model={effectiveModel}
-      reasoningLevel={state.settings.reasoningLevel}
-      nativeReasoningLevel={state.settings.nativeReasoningLevel}
-      accountProfileId={accountRuntime ? selectedProfileId : undefined}
-      modelChanging={modelChanging}
-      promptHistory={[
-        ...items.flatMap((item) => item.type === "userMessage" && item.text.trim()
-          ? [{ prompt: item.text, mentions: item.mentions ?? [] }]
-          : []),
-        ...state.pendingPrompts.flatMap((item) => item.prompt.trim()
-          ? [{ prompt: item.prompt, mentions: item.mentions }]
-          : []),
-      ]}
-      capabilities={capabilities}
-      initialDraft={conversation?.id === conversationId ? initialDraft : undefined}
-      onInitialDraftHandled={onInitialDraftHandled}
-      onSubmit={submitPrompt}
-      contexts={chatContexts}
-      onRemoveContext={(key) => {
-        if (key === designChipKey) setDismissedDesign(key);
-        else if (shownPanelContexts.some((item) => item.key === key)) setDismissedPanelContexts((current) => new Set(current).add(key));
-        else if (previewPicks.some((item) => item.key === key)) setPreviewPicks((current) => current.filter((item) => item.key !== key));
-      }}
-      onCompact={compactCurrentConversation}
-      onContextUsage={currentContextUsage}
-      onModelChange={(model) => void changeModel(model)}
-      onReasoningChange={(level) => void changeReasoning(level)}
-      onNativeReasoningChange={(level) => void changeNativeReasoning(level)}
-      onStop={() => void stopAgent()}
-      onRemovePending={removeFollowUp}
-      onSteerPending={steerFollowUp}
-      onEditPending={editFollowUp}
-      onScheduleMessage={(prompt, at) => conversationAction((projectId, conversationId) => scheduleMessage(projectId, conversationId, { prompt, at }))}
-      onRemoveScheduled={(id) => conversationAction((projectId, conversationId) => removeScheduledMessage(projectId, conversationId, id))}
-      canPublish={Boolean(project && isWebRuntimeProjectType(project.type) && !publishing && !agentBusy)}
-      onPublish={project ? () => setPublishDialog({ projectId: project.id, status: "open" }) : undefined}
-      pluginCommands={{ slash: slashCommands(plugins.commands, plugins.when), add: commandsForSlot(plugins.commands, "composer.add", plugins.when) }}
-      onTurnOnPlugin={turnOnMentionedPlugin}
-      onPluginCommand={(command) => void runProjectPluginCommand(command)}
-    /> : null}
-  </>, chatInputNode);
-  const codingVisible = new Set(visible.flatMap((id): CodingView[] => id === "game" ? ["preview"] : id === "design" || id === "canvas" || id === "code" || id === "assets" ? [id] : []));
+    />
+  ) : null;
 
   // After every hook, so a project that fails to load renders the same hooks.
   if (state.phase === "fatal") {
@@ -1900,13 +1866,12 @@ export function ProjectShell({
   const railConversations: RailConversations = {
     items: conversations,
     current: conversation?.id,
-    onOpen: (id) => onOpenConversation(id),
+    onOpen: (id) => void openChatTab(id),
     onNew: () => void newConversation(),
   };
 
   return (
     <PluginSlotsContext.Provider value={pluginSlots}>
-    {chatInput}
     {pluginLink ? <Dialog open title={t("pluginCommands.openLinkTitle")} onClose={() => setPluginLink(undefined)} footer={<>
       <Button variant="ghost" onClick={() => setPluginLink(undefined)}>{t("common.cancel")}</Button>
       <Button variant="primary" onClick={() => { openExternalLink(pluginLink.url.href); setPluginLink(undefined); }}>{t("pluginCommands.openLink")}</Button>
@@ -1930,6 +1895,12 @@ export function ProjectShell({
     <ProjectFrame
       rail={workspace ? workspace.rail(railConversations) : <ProjectRail projectId={projectId} project={project} onNavigate={onNavigate} onLeave={leave} conversations={railConversations} />}
       top={workspace ? <span className="project-top-slot" ref={setWorkspaceTop} /> : <ProjectTop name={project?.name ?? ""} menu={projectMenu}>
+        {activeConversationIds.size > 1 ? (
+          <span className="project-agents-pill" role="status">
+            <span className="dock-tab-status is-running" aria-hidden="true" />
+            <span>{t("projectShell.agentsRunning", { count: activeConversationIds.size })}</span>
+          </span>
+        ) : null}
         {project ? <PluginPanelToolbar commands={commandsForSlot(plugins.commands, "project.toolbar", plugins.when)} onRun={runProjectPluginCommand} /> : null}
         {/* Play stays in place from every view. A Web preview fills the slot
             with Play in its own window; an external preview can only be shown. */}
@@ -1957,14 +1928,14 @@ export function ProjectShell({
             disabled={publishButton.disabled} title={publishButton.label}>{t("workspace.publish")}</Button>
         )} /> : null}
       </ProjectTop>}>
-    {layout || !project ? <PanelLayout layout={layout ?? loadingLayout()} onChange={changeLayoutOrAddGame} onReset={project ? () => changeLayout(presetLayout("default", offered, homes, onRequest)) : undefined}
-      panels={(project ? listed : ["chat" as const]).map((id) => {
-        const { title, icon: Icon, source } = panelInfo(id);
-        // A draft's panel names no plugin, but its page is a plugin page all the same.
-        const target = pluginPanels.has(id) ? pluginNodes.get(id) : nodes[id as WorkspacePanel];
-        return { id, title, icon: <Icon size={14} />, home: homeOf(id, homes), ...(source ? { source } : {}),
-          content: target ? <PanelMount nodes={target} /> : null };
-      })}
+    {expandedLayout || !project ? <PanelLayout
+      layout={expandedLayout ?? loadingLayout()}
+      onChange={changeLayoutOrAddGame}
+      onActivate={focusChatTab}
+      onReset={project ? resetWorkspaceLayout : undefined}
+      onAddChat={project ? (area) => void newConversation(area) : undefined}
+      addChatLabel={t("projectShell.newConversation")}
+      panels={panelDefs}
       overlay={project && !chatShown ? <FloatingChat
         key={conversation?.id}
         turnCount={state.turns.length}
@@ -1980,85 +1951,139 @@ export function ProjectShell({
               changeControls={turnChanges}
               workspaceRevision={workspaceRevision}
               plugins={capabilities.plugins}
-              limitResume={limitResume}
-              onLimitResumeChange={onLimitResumeChange}
             />
           </ErrorBoundary>
         )}
         running={currentConversationBusy}
         attention={Boolean(approval || questionnaire)}
         onExpand={() => revealPanel("chat")}
-        input={chatInputNode}
+        input={floatingInputNode}
       /> : undefined}
       empty={project ? <Empty title={t("panels.empty")} action={<Button onClick={() => changeLayout(presetLayout("default", offered, homes, onRequest))}>{t("panels.reset")}</Button>} />
         // While the project loads, its loading state shows only if it takes a moment.
         : <Loading />} /> : null}
-    {createPortal(<div className="chat-header-actions">
-            {accountRuntime && accountProfiles.length > 1 ? <AgentAccountMenu
-              runtime={accountRuntime} profiles={accountProfiles} value={selectedProfileId}
-              disabled={agentBusy || modelChanging || state.connection !== "open"} onChange={(profileId) => void changeAccountProfile(profileId)}
-              // Checking again clears the daemon's cache; the usual reload then reads the fresh accounts and models.
-              onRefresh={async () => { await listAccountProfiles(accountRuntime, true); window.dispatchEvent(new Event(MODELS_CHANGED_EVENT)); }}
-            /> : null}
-            <ConversationMenu
-              conversations={conversations}
-              currentConversationId={conversation?.id}
-              activeConversationId={activeTurn?.conversationId}
-              disabled={!conversation}
-              onRename={rename}
-              onSelect={onOpenConversation}
-              onArchive={archive}
-              archive={project ? {
-                list: () => listArchivedConversations(project.id),
-                restore: unarchive,
-                remove: (conversationId) => deleteArchivedConversation(project.id, conversationId),
-              } : undefined}
-              onShowInstructions={() => setInstructionsOpen(true)}
-            />
-            <IconButton size="sm"
-              disabled={!project || creatingConversation}
-              onClick={() => void newConversation()}
-              label={t("projectShell.newConversation")}
-            >
-              {creatingConversation ? <Spinner size="sm" /> : <MessageSquarePlus size="sm" />}
-            </IconButton>
-    </div>, nodes.chat.toolbar)}
-    {instructionsOpen && projectId && conversation ? <ConversationInstructionsDialog projectId={projectId} conversationId={conversation.id} onClose={() => setInstructionsOpen(false)} /> : null}
-    {createPortal(<section className="agent-pane" aria-label={t("workspace.agent")}>
-      <div className="agent-body" ref={timeline} onScroll={(event) => {
-        const element = event.currentTarget;
-        followTimeline.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-        viewResult();
-      }}>
-          <div className="timeline" aria-live="polite">
-            {state.phase === "loading" ? <TimelineSkeleton /> : null}
-            {project && state.phase !== "loading" && state.turns.length === 0 && state.pendingPrompts.length === 0 ? <ChatStart type={project.type} /> : null}
-            <Activity mode={chatShown ? "visible" : "hidden"}>
-              <ErrorBoundary label={t("errorBoundary.label.conversation")} resetKey={conversation?.id}>
-              <AgentTimeline
-                turns={state.turns}
-                projectId={projectId}
-                workspacePath={project?.workspacePath}
-                onOpenWorkspaceFile={project ? openWorkspaceFile : undefined}
-                onOpenInBrowser={browserProjectId ? openInBrowserPanel : undefined}
-                revisionDisabled={agentBusy || restoring || unfinishedRestore || state.pendingPrompts.length > 0 || state.connection !== "open"}
-                waitingForInput={Boolean((questionnaire && questionnaire.blocking !== false) || approval)}
-                onRevise={revisePrompt}
-                changeControls={turnChanges}
-                workspaceRevision={workspaceRevision}
-                onAddToChat={addToChat}
-                onBranch={branchChat}
-                branchDisabled={creatingConversation || state.connection !== "open"}
-                plugins={capabilities.plugins}
-                limitResume={limitResume}
-                onLimitResumeChange={onLimitResumeChange}
-              />
-              </ErrorBoundary>
-            </Activity>
-          </div>
-
-      </div>
-    </section>, nodes.chat.body)}
+    {renderedChatIds.length ? renderedChatIds.map((id) => {
+      const pane = state.openConversations[id];
+      const isFocused = id === conversation?.id;
+      const tabPanelId = chatPanelId(id);
+      const isTabVisible = chatTabsState.tabs.length > 0 ? visible.includes(tabPanelId) : chatShown;
+      const tabArea = expandedLayout ? areaOf(expandedLayout, tabPanelId) : undefined;
+      return (
+        <ChatPane
+          key={id}
+          projectId={projectId}
+          project={project}
+          pane={pane}
+          loading={state.phase === "loading" || !pane}
+          nodes={getChatNodes(id)}
+          visible={isTabVisible}
+          focused={isFocused}
+          floatingInputNode={!chatShown && isFocused ? floatingInputNode : undefined}
+          connection={state.connection}
+          runtimeReady={runtime.status === "ready"}
+          conversations={conversations}
+          activeConversationIds={activeConversationIds}
+          projectBusy={agentBusy}
+          publishing={publishing}
+          restoring={restoring}
+          unfinishedRestore={unfinishedRestore}
+          unfinishedRestoreBanner={unfinishedBannerNode}
+          sendingInitialPrompt={sendingInitialPrompt}
+          initialPromptReturned={initialPromptReturned}
+          onClearInitialPromptReturned={() => setInitialPromptReturned(undefined)}
+          workspaceRevision={workspaceRevision}
+          capabilities={capabilities}
+          workspacePlaceholder={workspace?.placeholder}
+          isPluginWorkspace={Boolean(workspace)}
+          initialDraft={id === conversationId ? initialDraft : undefined}
+          onInitialDraftHandled={onInitialDraftHandled}
+          chatContexts={chatContexts}
+          currentDesignContext={currentDesignContext}
+          previewPicks={previewPicks}
+          shownPanelContexts={shownPanelContexts}
+          onRemoveContext={handleRemoveContext}
+          onConsumePreviewPicks={handleConsumePreviewPicks}
+          pluginCommands={pluginComposerCommands}
+          onTurnOnPlugin={turnOnMentionedPlugin}
+          onPluginCommand={runProjectPluginCommand}
+          onSaveDesign={saveCurrentDesign}
+          onWorkspaceChanged={() => setWorkspaceRevision((value) => value + 1)}
+          onSetRestoring={setRestoring}
+          onSetUnfinishedRestore={setUnfinishedRestore}
+          onRevealSetupPanel={revealSetupPanel}
+          onOpenWorkspaceFile={project ? openWorkspaceFile : undefined}
+          onOpenInBrowser={browserProjectId ? openInBrowserPanel : undefined}
+          onAddToChat={addToChat}
+          onSelectConversation={(targetId) => void openChatTab(targetId, tabArea)}
+          onNewConversation={() => void newConversation(tabArea)}
+          creatingConversation={creatingConversation}
+          onBranchCreated={(createdId) => {
+            onOpenConversation(createdId);
+            void listConversations(projectId).then(setConversations).catch(() => {});
+          }}
+          onRenameConversation={rename}
+          onArchiveConversation={archive}
+          onUnarchiveConversation={unarchive}
+          onOpenPublish={project ? () => setPublishDialog({ projectId: project.id, status: "open" }) : undefined}
+          projectNotice={state.notice}
+          dispatch={dispatch}
+        />
+      );
+    }) : (
+      <ChatPane
+        projectId={projectId}
+        project={project}
+        loading={state.phase === "loading"}
+        nodes={nodes.chat}
+        visible={chatShown}
+        focused
+        connection={state.connection}
+        runtimeReady={runtime.status === "ready"}
+        conversations={conversations}
+        activeConversationIds={activeConversationIds}
+        projectBusy={agentBusy}
+        publishing={publishing}
+        restoring={restoring}
+        unfinishedRestore={unfinishedRestore}
+        unfinishedRestoreBanner={unfinishedBannerNode}
+        sendingInitialPrompt={sendingInitialPrompt}
+        initialPromptReturned={initialPromptReturned}
+        onClearInitialPromptReturned={() => setInitialPromptReturned(undefined)}
+        workspaceRevision={workspaceRevision}
+        capabilities={capabilities}
+        workspacePlaceholder={workspace?.placeholder}
+        isPluginWorkspace={Boolean(workspace)}
+        initialDraft={initialDraft}
+        onInitialDraftHandled={onInitialDraftHandled}
+        chatContexts={chatContexts}
+        currentDesignContext={currentDesignContext}
+        previewPicks={previewPicks}
+        shownPanelContexts={shownPanelContexts}
+        onRemoveContext={handleRemoveContext}
+        onConsumePreviewPicks={handleConsumePreviewPicks}
+        pluginCommands={pluginComposerCommands}
+        onTurnOnPlugin={turnOnMentionedPlugin}
+        onPluginCommand={runProjectPluginCommand}
+        onSaveDesign={saveCurrentDesign}
+        onWorkspaceChanged={() => setWorkspaceRevision((value) => value + 1)}
+        onSetRestoring={setRestoring}
+        onSetUnfinishedRestore={setUnfinishedRestore}
+        onRevealSetupPanel={revealSetupPanel}
+        onOpenWorkspaceFile={project ? openWorkspaceFile : undefined}
+        onOpenInBrowser={browserProjectId ? openInBrowserPanel : undefined}
+        onAddToChat={addToChat}
+        onSelectConversation={(targetId) => void openChatTab(targetId)}
+        onNewConversation={() => void newConversation()}
+        creatingConversation={creatingConversation}
+        onBranchCreated={(createdId) => void openChatTab(createdId)}
+        onRenameConversation={rename}
+        onArchiveConversation={archive}
+        onUnarchiveConversation={unarchive}
+        onOpenPublish={project ? () => setPublishDialog({ projectId: project.id, status: "open" }) : undefined}
+        projectNotice={state.notice}
+        dispatch={dispatch}
+      />
+    )}
       <ErrorBoundary key={`${projectId}:${workspaceEpoch}`} label={t("errorBoundary.label.workspace")} resetKey={project?.id} onHome={onHome} homeLabel={homeLabel}>
       {!project ? null : coding ? (
         <CodingWorkspace
@@ -2117,6 +2142,16 @@ export function ProjectShell({
       {project && browserOpenedIn === project.id && window.ohMyGameDesktop?.browser ? createPortal(<ErrorBoundary label={panelTitle("browser")} resetKey={project.id}>
         <BrowserPanel key={project.id} bridge={window.ohMyGameDesktop.browser} projectId={project.id} visible={visible.includes("browser")} pluginsRevision={capabilitiesRevision} openRequests={browserOpenRequests.filter((request) => request.projectId === project.id)} onOpened={(opened) => setBrowserOpenRequests((requests) => requests.filter((request) => request !== opened))} />
       </ErrorBoundary>, nodes.browser.body) : null}
+      {project && offered.includes("sounds") ? createPortal(<ErrorBoundary label={panelTitle("sounds")} resetKey={project.id}>
+        <SoundLibraryPanel
+          key={project.id}
+          projectId={project.id}
+          revision={workspaceRevision}
+          visible={visible.includes("sounds")}
+          onOpenInCode={openWorkspaceFile}
+          onAskAgent={requestPrompt}
+        />
+      </ErrorBoundary>, nodes.sounds.body) : null}
       {project && workspace && workspaceTop ? workspace.render({
         busy: agentBusy, revision: workspaceRevision, ask: requestPrompt, openFile: openWorkspaceFile, top: workspaceTop, panel: nodes.plugin,
       }) : null}
@@ -2128,16 +2163,6 @@ export function ProjectShell({
       </ErrorBoundary>
     </ProjectFrame>
     </PluginSlotsContext.Provider>
-  );
-}
-
-function TimelineSkeleton() {
-  return (
-    <div className="timeline-skeleton" aria-label={t("projectShell.loading")}>
-      <span />
-      <span />
-      <span />
-    </div>
   );
 }
 
@@ -2233,10 +2258,4 @@ export function mergeFileChanges(
   const all = [...new Set([...earlier.paths, ...later.paths])].sort();
   const truncated = earlier.truncated || later.truncated || all.length > HOOK_FILES_MAX;
   return { paths: all.slice(0, HOOK_FILES_MAX), ...(truncated ? { truncated: true } : {}) };
-}
-
-/** A conversation with nothing in it yet asks what to make, with a line on what happens for the project's type. */
-function ChatStart({ type }: { type: string }) {
-  const key = isAppProjectType(type) ? type : "other";
-  return <div className="chat-start"><Empty fill title={t("projectShell.start.title")} description={t(`projectShell.start.${key}`)} /></div>;
 }

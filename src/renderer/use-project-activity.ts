@@ -34,3 +34,27 @@ export function useProjectActivity(enabled: boolean, setProjects?: Dispatch<SetS
 
   return activity;
 }
+
+/** Tracks the set of currently running/cancelling conversation IDs for one project. */
+export function useProjectRunningConversations(projectId: string, enabled: boolean): ReadonlySet<string> {
+  const [running, setRunning] = useState<ReadonlySet<string>>(() => new Set());
+
+  useEffect(() => {
+    if (!enabled) {
+      setRunning(new Set());
+      return;
+    }
+    const controller = new AbortController();
+    void streamProjectActivity(controller.signal, ({ activity }) => {
+      const entry = activity.find((item) => item.projectId === projectId);
+      const ids = entry?.conversationIds ?? [];
+      setRunning((previous) => (
+        previous.size === ids.length && ids.every((id) => previous.has(id))
+          ? previous : new Set(ids)
+      ));
+    });
+    return () => controller.abort();
+  }, [projectId, enabled]);
+
+  return running;
+}

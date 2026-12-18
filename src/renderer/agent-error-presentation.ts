@@ -1,10 +1,17 @@
 import type { ThreadItemError, ThreadItemErrorCode } from "../shared/contracts.js";
+import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import { t } from "./i18n.js";
 
 const KNOWN_CODES = new Set<ThreadItemErrorCode>(["model_not_configured", "authentication_failed", "access_denied", "quota_exceeded", "rate_limited", "invalid_request", "model_unavailable", "provider_unavailable", "dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "stream_error", "network_error", "runtime_incompatible", "runtime_probe_failed", "plan_needs_agent"]);
 
 export function agentErrorPresentation(error: ThreadItemError): { title: string; message: string } {
   const code = error.code && KNOWN_CODES.has(error.code) ? error.code : "unknown";
+  if (code === "authentication_failed" && isAgentRuntimeId(error.diagnostics?.provider)) {
+    return {
+      title: t("agentError.authentication_failed.agentTitle"),
+      message: t("agentError.authentication_failed.agentMessage"),
+    };
+  }
   return { title: t(`agentError.${code}.title`), message: t(`agentError.${code}.message`) };
 }
 

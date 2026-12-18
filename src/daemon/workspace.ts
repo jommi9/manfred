@@ -7,7 +7,7 @@ import { mediaFileInfo as workspaceMediaInfo } from "../shared/media-files.js";
 import { CONVERSATION_REFERENCES_DIRECTORY, PROJECT_DATA_DIRECTORY, PROJECT_MEDIA_DIRECTORY, PROJECT_PLUGINS_DIRECTORY } from "../shared/project-layout.js";
 import { readAssetMetadata } from "./asset-metadata.js";
 
-const IGNORED_DIRECTORIES = new Set([".git", PROJECT_DATA_DIRECTORY, "build", "dist", "node_modules", "out"]);
+const IGNORED_DIRECTORIES = new Set([".git", ".godot", PROJECT_DATA_DIRECTORY, "build", "dist", "node_modules", "out"]);
 const MAX_FILE_BYTES = 256 * 1024;
 
 export class WorkspaceError extends Error {

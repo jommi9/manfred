@@ -12,6 +12,7 @@ interface ConversationMenuProps {
   conversations: ConversationSummary[];
   currentConversationId?: string;
   activeConversationId?: string;
+  activeConversationIds?: ReadonlySet<string>;
   disabled: boolean;
   onRename: (conversationId: string, title: string) => Promise<void>;
   onSelect: (conversationId: string) => void;
@@ -38,6 +39,7 @@ export function ConversationMenu({
   conversations: listed,
   currentConversationId,
   activeConversationId,
+  activeConversationIds,
   disabled,
   onRename,
   onSelect,
@@ -125,6 +127,7 @@ export function ConversationMenu({
     }
   }
 
+  const isRunning = (id: string) => id === activeConversationId || Boolean(activeConversationIds?.has(id));
   const normalizedQuery = query.trim().toLowerCase();
   const visibleConversations = conversations.filter((conversation) => !normalizedQuery || conversation.title.toLowerCase().includes(normalizedQuery));
 
@@ -215,7 +218,7 @@ export function ConversationMenu({
                 >
                   <span className="conversation-option-title">{conversation.title}</span>
                   <span className="conversation-option-meta">
-                    {conversation.id === activeConversationId
+                    {isRunning(conversation.id)
                       ? t("conversations.running")
                       : conversation.messageCount === 0
                         ? t("conversations.empty")
@@ -238,7 +241,7 @@ export function ConversationMenu({
                 {onArchive ? <button
                   className="conversation-rename-button"
                   type="button"
-                  disabled={Boolean(busyId) || conversation.id === activeConversationId}
+                  disabled={Boolean(busyId) || isRunning(conversation.id)}
                   onClick={() => void act(conversation.id, () => onArchive(conversation.id))}
                   title={t("conversations.archive")}
                   aria-label={t("conversations.archiveName", { title: conversation.title })}

@@ -384,6 +384,45 @@ describe("rendererReducer", () => {
     expect(state.turns).toEqual([loaded]);
     expect(state.lastEventId).toBe(8);
   });
+
+  it("tracks multiple open chat tabs concurrently without dropping or cross-contaminating events", () => {
+    const conv2 = { ...conversation(), id: "conversation-2", title: "Sound FX" };
+    let state = initialized();
+    state = rendererReducer(state, {
+      type: "conversation-tab-loaded",
+      detail: detail({ conversation: conv2, cursor: 5 }),
+      focus: false,
+    });
+    expect(Object.keys(state.openConversations)).toEqual(["conversation-1", "conversation-2"]);
+    expect(state.conversation?.id).toBe("conversation-1");
+
+    // Events 2..4 belong to conversation-1 (loaded at cursor 0) and must still apply even though tab 2 loaded at cursor 5.
+    state = event(state, { ...runtimeEvent(2, "agent.started", { prompt: "Add fireflies" }), conversationId: "conversation-1", turnId: "t1" });
+    state = event(state, { ...runtimeEvent(6, "agent.started", { prompt: "Add audio" }), conversationId: "conversation-2", turnId: "t2" });
+    state = event(state, { ...runtimeEvent(7, "checkpoint.created", { checkpointId: "cp-1" }), conversationId: "conversation-1", turnId: "t1" });
+    state = event(state, { ...runtimeEvent(8, "checkpoint.completed", { checkpointId: "cp-1", files: 0, concurrent: true }), conversationId: "conversation-1", turnId: "t1" });
+
+    expect(state.openConversations["conversation-1"]?.turns[0]?.items[0]).toMatchObject({
+      type: "userMessage",
+      text: "Add fireflies",
+      checkpointId: "cp-1",
+      changes: { files: 0, concurrent: true },
+    });
+    expect(state.openConversations["conversation-2"]?.turns[0]?.items[0]).toMatchObject({
+      type: "userMessage",
+      text: "Add audio",
+    });
+
+    // Switching focus swaps top-level fields without losing tab 1's state.
+    state = rendererReducer(state, { type: "conversation-tab-focused", conversationId: "conversation-2" });
+    expect(state.conversation?.id).toBe("conversation-2");
+    expect(state.agent.status).toBe("running");
+
+    // Closing tab 2 falls back to tab 1 cleanly.
+    state = rendererReducer(state, { type: "conversation-tab-closed", conversationId: "conversation-2", nextConversationId: "conversation-1" });
+    expect(Object.keys(state.openConversations)).toEqual(["conversation-1"]);
+    expect(state.conversation?.id).toBe("conversation-1");
+  });
 });
 
 function event(state: ReturnType<typeof initialized>, value: RuntimeEvent) {

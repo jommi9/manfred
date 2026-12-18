@@ -200,8 +200,10 @@ export function TurnChangesFooter({
   const undone = view.result?.undone ?? Boolean(changes.undone);
   const kept = view.result?.kept ?? changes.kept ?? 0;
   const appliedAgain = listed?.every((item) => item.state === "applied");
-  // The file history of the turn was cleared: its files can no longer be shown, undone or reapplied.
-  const offer = changes.cleared
+  // The file history of the turn was cleared or skipped due to a concurrent run:
+  // its files can no longer be shown, undone or reapplied.
+  const noHistory = Boolean(changes.cleared || changes.concurrent);
+  const offer = noHistory
     ? undefined
     : !undone || appliedAgain
       ? "undo"
@@ -226,7 +228,7 @@ export function TurnChangesFooter({
 
   useEffect(() => {
     // Older turns need their statistics even while the file list is folded.
-    if (changes.cleared || (!view.open && summary) || view.list) return;
+    if (noHistory || (!view.open && summary) || view.list) return;
     startLoad(load(checkpointId), (change) =>
       update((current) => {
         const list = change(current.list);
@@ -242,7 +244,7 @@ export function TurnChangesFooter({
       }),
     );
   }, [
-    changes.cleared,
+    noHistory,
     checkpointId,
     view.open,
     view.list,
@@ -295,12 +297,12 @@ export function TurnChangesFooter({
       <button
         className="turn-changes-summary turn-changes-toggle"
         type="button"
-        aria-label={t("checkpoints.filesChanged", { count: changes.files })}
+        aria-label={changes.concurrent ? t("checkpoints.concurrentSummary") : t("checkpoints.filesChanged", { count: changes.files })}
         aria-expanded={view.open}
         aria-controls={detailsId}
         onClick={toggleList}
       >
-        <span>{t("checkpoints.filesChanged", { count: changes.files })}</span>
+        <span>{changes.concurrent ? t("checkpoints.concurrentSummary") : t("checkpoints.filesChanged", { count: changes.files })}</span>
         {totals ? <ChangeCounts lines={totals} /> : null}
         <ChevronRight
           className={`turn-change-chevron${view.open ? " is-open" : ""}`}
@@ -310,7 +312,9 @@ export function TurnChangesFooter({
       </button>
       {view.open ? (
         <div id={detailsId}>
-          {changes.cleared ? (
+          {changes.concurrent ? (
+            <p className="turn-changes-note">{t("checkpoints.concurrentNote")}</p>
+          ) : changes.cleared ? (
             <p className="turn-changes-note">{t("checkpoints.cleared")}</p>
           ) : !items && (!view.list || view.list.status === "loading") ? (
             <p className="turn-changes-note">
@@ -336,7 +340,7 @@ export function TurnChangesFooter({
               ))}
             </ul>
           )}
-          {changes.cleared ? null : (
+          {noHistory ? null : (
             <div className="turn-changes-controls">
               {offer === "undoRest" ? (
                 <span className="turn-changes-undone">

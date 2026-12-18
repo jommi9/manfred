@@ -982,21 +982,21 @@ describe("AgentManager", () => {
     const turns = conversations.map((conversation, index) => manager.prompt(index === 2 ? otherProject : project, conversation, "Build"));
     await vi.waitFor(() => sessions.forEach((session) => expect(session.prompt).toHaveBeenCalled()));
     expect(manager.projectActivity()).toEqual([
-      { projectId: project.id, status: "running" },
-      { projectId: otherProject.id, status: "running" },
+      { projectId: project.id, status: "running", activeCount: 2, conversationIds: ["0", "1"] },
+      { projectId: otherProject.id, status: "running", activeCount: 1, conversationIds: ["2"] },
     ]);
 
     await manager.cancel(project.id, "0", turns[0].turnId);
-    expect(manager.projectActivity()[0]).toEqual({ projectId: project.id, status: "running" });
+    expect(manager.projectActivity()[0]).toEqual({ projectId: project.id, status: "running", activeCount: 2, conversationIds: ["0", "1"] });
     await manager.cancel(project.id, "1", turns[1].turnId);
-    expect(manager.projectActivity()[0]).toEqual({ projectId: project.id, status: "cancelling" });
+    expect(manager.projectActivity()[0]).toEqual({ projectId: project.id, status: "cancelling", activeCount: 2, conversationIds: ["0", "1"] });
     completions[0].resolve();
     await expect(turns[0].result).resolves.toBe("cancelled");
-    expect(manager.projectActivity()[0]).toEqual({ projectId: project.id, status: "cancelling" });
+    expect(manager.projectActivity()[0]).toEqual({ projectId: project.id, status: "cancelling", activeCount: 1, conversationIds: ["1"] });
 
     completions[1].resolve();
     await expect(turns[1].result).resolves.toBe("cancelled");
-    expect(manager.projectActivity()).toEqual([{ projectId: otherProject.id, status: "running" }]);
+    expect(manager.projectActivity()).toEqual([{ projectId: otherProject.id, status: "running", activeCount: 1, conversationIds: ["2"] }]);
     completions[2].resolve();
     await expect(turns[2].result).resolves.toBe("completed");
     expect(manager.projectActivity()).toEqual([]);
@@ -2033,7 +2033,7 @@ describe("AgentManager", () => {
 
     const turn = await manager.compact(project, conversation);
     await started.promise;
-    expect(manager.projectActivity()).toEqual([{ projectId: project.id, status: "running" }]);
+    expect(manager.projectActivity()).toEqual([{ projectId: project.id, status: "running", activeCount: 1, conversationIds: [conversation.summary.id] }]);
     expect(manager.activeStart(project.id, conversation.summary.id)).toEqual(expect.objectContaining({ id: expect.any(Number), timestamp: expect.any(String) }));
     await manager.cancel(project.id, conversation.summary.id, turn.turnId);
 
@@ -3066,6 +3066,67 @@ describe("AgentManager", () => {
     expect(first).toMatchObject({ status: "fulfilled" });
     expect(second).toMatchObject({ status: "rejected", reason: new Error("Wait until the project's files have been put back") });
     expect(files).toHaveBeenCalledOnce();
+    await manager.close();
+  });
+
+  it("runs concurrent conversations in the same project, marks overlapping turns concurrent, and keeps full checkpoints for solo turns", async () => {
+    const first = checkpointSession();
+    const second = checkpointSession();
+    const releaseFirst = deferred<void>();
+    const releaseSecond = deferred<void>();
+    first.session.prompt.mockImplementationOnce(async () => {
+      first.userMessage("Edit gameplay", "1".repeat(40));
+      await releaseFirst.promise;
+    });
+    second.session.prompt.mockImplementationOnce(async () => {
+      second.userMessage("Edit audio", "2".repeat(40));
+      await releaseSecond.promise;
+    });
+    const snapshot = vi.fn(async () => "3".repeat(40));
+    const changed = vi.fn(async () => ({ files: 2 }));
+    const events = new RuntimeEventBus();
+    const manager = new AgentManager(events, {
+      createSession: async (_project, conv) => conv.summary.id === "c1" ? first.session : second.session,
+      checkpoints: { snapshot, changed },
+    });
+    const project = createProject();
+    const conv1 = createConversation(project, "c1");
+    const conv2 = createConversation(project, "c2");
+
+    const run1 = manager.prompt(project, conv1, "Edit gameplay");
+    await vi.waitFor(() => expect(first.session.prompt).toHaveBeenCalledOnce());
+    const run2 = manager.prompt(project, conv2, "Edit audio");
+    await vi.waitFor(() => expect(second.session.prompt).toHaveBeenCalledOnce());
+
+    expect(manager.projectActivity()).toEqual([
+      { projectId: project.id, status: "running", activeCount: 2, conversationIds: ["c1", "c2"] },
+    ]);
+
+    releaseFirst.resolve();
+    releaseSecond.resolve();
+    await expect(run1.result).resolves.toBe("completed");
+    await expect(run2.result).resolves.toBe("completed");
+
+    // Overlapping turns skip whole-workspace snapshot diffing and mark concurrent: true.
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    const completed = events.since(project.id).filter((event) => event.type === "checkpoint.completed");
+    expect(completed).toHaveLength(2);
+    expect(completed.every((event) => event.data.concurrent === true && event.data.files === 0)).toBe(true);
+    const firstItems = conversationItems(first.session.sessionManager.getBranch());
+    expect(firstItems[0]).toMatchObject({ type: "userMessage", changes: { files: 0, concurrent: true } });
+
+    // A subsequent solo turn in the same conversation gets a full checkpoint again.
+    first.session.prompt.mockImplementationOnce(async () => {
+      first.userMessage("Solo polish", "4".repeat(40));
+    });
+    const solo = manager.prompt(project, conv1, "Solo polish");
+    await expect(solo.result).resolves.toBe("completed");
+    expect(snapshot).toHaveBeenCalledOnce();
+    expect(changed).toHaveBeenCalledOnce();
+    const soloCompleted = events.since(project.id).filter((event) => event.type === "checkpoint.completed").at(-1);
+    expect(soloCompleted?.data).toMatchObject({ files: 2 });
+    expect(soloCompleted?.data.concurrent).toBeUndefined();
     await manager.close();
   });
 });

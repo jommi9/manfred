@@ -65,7 +65,9 @@ interface PreviewOptions {
   /** A note the person left in a page of the game; see `PreviewProxy`'s `onNote`. */
   onNote?: (project: ProjectState, client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
   /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
-  onQuickAsk?: (project: ProjectState, client: string, report: QuickAskReport, signal: AbortSignal) => Promise<QuickAskReply>;
+  onQuickAsk?: (project: ProjectState, client: string, report: QuickAskReport, signal: AbortSignal, onText?: (text: string) => void) => Promise<QuickAskReply>;
+  /** Pre-warms Quick Ask when the F2 card opens. */
+  onQuickAskWarm?: (project: ProjectState, client: string, signal: AbortSignal) => Promise<void>;
   /** A running game emitted a message to one of its agent-built panels. */
   onPanelMessage?: (project: ProjectState, client: string, panelId: string, payload: unknown) => void;
   /** Keeps a project's tuned values; see src/daemon/game-tuning.ts. */
@@ -706,7 +708,10 @@ export class PreviewManager {
               this.options.onNote?.(project, client, note, asked);
           },
           onQuickAsk: this.options.onQuickAsk
-            ? (client, report, signal) => this.options.onQuickAsk!(project, client, report, signal)
+            ? (client, report, signal, onText) => this.options.onQuickAsk!(project, client, report, signal, onText)
+            : undefined,
+          onQuickAskWarm: this.options.onQuickAskWarm
+            ? (client, signal) => this.options.onQuickAskWarm!(project, client, signal)
             : undefined,
           onPanelMessage: (client, panelId, payload) => {
             if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)

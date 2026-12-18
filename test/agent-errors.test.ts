@@ -148,6 +148,24 @@ describe("agent error diagnostics", () => {
     expect(result.diagnostics?.retryAttempts).toBeUndefined();
   });
 
+  it("classifies local CLI sign-out errors and tailors their guidance for coding agents", () => {
+    for (const message of [
+      "Not logged in · Please run /login",
+      "You are not signed in. Please log in to continue.",
+      "Session expired — please re-authenticate.",
+    ]) {
+      const error = normalizeAgentError(message, { provider: "claude-code-cli", model: "claude-opus-4-6" });
+      expect(error.code).toBe("authentication_failed");
+      expect(agentErrorPresentation(error)).toEqual({
+        title: "Sign in required",
+        message: "Your coding agent is signed out. Sign in below, then retry.",
+      });
+    }
+    const apiError = normalizeAgentError("401 Invalid API key", { statusCode: 401, provider: "openai" });
+    expect(apiError.code).toBe("authentication_failed");
+    expect(agentErrorPresentation(apiError).title).toBe("Authentication failed");
+  });
+
   it("restores structured Pi diagnostics without changing the provider message", () => {
     const cause = new Error("Connection error.", { cause: Object.assign(new Error("getaddrinfo failed"), { code: "ENOTFOUND" }) });
     const message = { provider: "deepseek", model: "deepseek-chat", errorMessage: "Connection error.", diagnostics: [createProviderFailureDiagnostic(cause, "https://api.deepseek.com")] };

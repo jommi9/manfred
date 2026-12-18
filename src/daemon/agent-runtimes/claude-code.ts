@@ -49,6 +49,14 @@ const FOREGROUND_ONLY = {
   CLAUDE_CODE_DISABLE_CRON: "1",
 };
 
+const FAST_SEALED_ENV = {
+  MAX_THINKING_TOKENS: "0",
+  CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+};
+
 interface PendingTurn {
   sink: NativeTurnSink;
   resolve: (outcome: NativeTurnOutcome) => void;
@@ -190,6 +198,15 @@ export class ClaudeCodeDriver implements NativeDriver {
     if (outcome.status === "failed") throw new Error(outcome.error);
   }
 
+  get alive(): boolean {
+    return Boolean(this.#process?.running && !this.#disposed);
+  }
+
+  /** Pre-starts the CLI process and completes its initialize handshake without sending a turn. */
+  async warm(): Promise<void> {
+    await this.#start(false);
+  }
+
   async dispose(): Promise<void> {
     this.#cancelInputs();
     this.#disposed = true;
@@ -207,11 +224,16 @@ export class ClaudeCodeDriver implements NativeDriver {
       try {
         const args = await this.#arguments(readOnly);
         if (this.#disposed) throw new Error("The agent session was closed");
+        const bareSealed = Boolean(this.context.sealed && !this.context.bridge.names.length);
         const child = new AgentProcess({
           binaryPath: this.context.binaryPath,
           args,
           cwd: this.context.workspacePath,
-          env: { ...this.context.env, ...FOREGROUND_ONLY },
+          env: {
+            ...this.context.env,
+            ...FOREGROUND_ONLY,
+            ...(bareSealed ? FAST_SEALED_ENV : {}),
+          },
           processDirectory: this.context.processDirectory,
           onLine: (line) => this.#receive(line),
           onExit: (code, signal, stderr) =>
@@ -219,11 +241,15 @@ export class ClaudeCodeDriver implements NativeDriver {
         });
         this.#process = child;
         this.#permissionMode = this.#mode(readOnly);
-        await this.#control({
-          subtype: "initialize",
-          sdkMcpServers: [BRIDGE_SERVER_NAME],
-          hooks: { PreToolUse: [{ hookCallbackIds: [PRE_TOOL_HOOK] }] },
-        });
+        await this.#control(
+          bareSealed
+            ? { subtype: "initialize" }
+            : {
+                subtype: "initialize",
+                sdkMcpServers: [BRIDGE_SERVER_NAME],
+                hooks: { PreToolUse: [{ hookCallbackIds: [PRE_TOOL_HOOK] }] },
+              },
+        );
         if (this.#disposed) throw new Error("The agent session was closed");
         return child;
       } finally {
@@ -234,6 +260,7 @@ export class ClaudeCodeDriver implements NativeDriver {
 
   async #arguments(readOnly: boolean): Promise<string[]> {
     const { context } = this;
+    const bareSealed = Boolean(context.sealed && !context.bridge.names.length);
     const args = [
       "-p",
       "--input-format",
@@ -246,12 +273,16 @@ export class ClaudeCodeDriver implements NativeDriver {
       "stdio",
       "--permission-mode",
       this.#mode(readOnly),
-      "--mcp-config",
-      JSON.stringify({
-        mcpServers: {
-          [BRIDGE_SERVER_NAME]: { type: "sdk", name: BRIDGE_SERVER_NAME },
-        },
-      }),
+      ...(bareSealed
+        ? []
+        : [
+            "--mcp-config",
+            JSON.stringify({
+              mcpServers: {
+                [BRIDGE_SERVER_NAME]: { type: "sdk", name: BRIDGE_SERVER_NAME },
+              },
+            }),
+          ]),
       "--model",
       context.model,
       ...(context.sealed

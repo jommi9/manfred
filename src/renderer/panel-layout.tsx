@@ -34,6 +34,8 @@ export interface PanelDef {
   padded?: boolean;
   /** A count shown on the tab. */
   badge?: number;
+  /** Live agent status indicator shown in place of the tab's icon. */
+  status?: "running" | "waiting" | "unread";
   /** The plugin that adds it. */
   source?: string;
 }
@@ -193,7 +195,7 @@ export function visiblePanels(layout: Layout, known: ReadonlySet<string>): strin
   });
 }
 
-export function PanelLayout({ layout, panels, onChange, onActivate, onReset, overlay, empty, locked = false }: {
+export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onAddChat, addChatLabel, overlay, empty, locked = false }: {
   layout: Layout;
   /** Every panel that can be shown; ids in the layout without one are skipped. */
   panels: readonly PanelDef[];
@@ -202,6 +204,9 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, ove
   onActivate?: (id: string) => void;
   /** Goes back to the default layout, from a tab's right-click menu. */
   onReset?: () => void;
+  /** Opens a new chat tab in `area`, shown as a + button beside chat tabs. */
+  onAddChat?: (area: AreaId) => void;
+  addChatLabel?: string;
   /** Floats over the center area, such as the command bar. */
   overlay?: ReactNode;
   /** What the center shows with no panels in it. */
@@ -258,7 +263,8 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, ove
   const endArea: AreaId = max ?? (has("right") ? "right" : "center");
   const endWidth = max ? width ?? 0 : endArea === "right" ? layout.right.size
     : (width ?? 0) - (has("left") ? layout.left.size + GAP : 0) - (has("right") ? layout.right.size + GAP : 0);
-  const narrowChat = !max && startArea === "left" && (layout.left.active ?? shown("left")[0]) === "chat" && layout.left.size < CHAT_TITLEBAR_MIN;
+  const leftFront = layout.left.active ?? shown("left")[0];
+  const narrowChat = !max && startArea === "left" && (leftFront === "chat" || leftFront?.startsWith("chat:")) && layout.left.size < CHAT_TITLEBAR_MIN;
   const inTitlebar = !!titlebar && !stacked && !narrowChat && (!width || endWidth >= TITLEBAR_END_MIN);
   useLayoutEffect(() => {
     if (!titlebar || !titleStart || !titleEnd) return;
@@ -399,7 +405,9 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, ove
                       <button type="button" role="tab" aria-selected={id === active} tabIndex={id === active ? 0 : -1} className="dock-tab-button"
                         aria-label={panel.badge ? `${panel.title} (${panel.badge})` : panel.title} onClick={() => activate(area, id)}
                         onDoubleClick={() => { if (present.length) toggleMax(area); }}>
-                        <span className="dock-tab-icon" aria-hidden="true">{panel.icon}</span>
+                        <span className="dock-tab-icon" aria-hidden="true">
+                          {panel.status ? <span className={`dock-tab-status is-${panel.status}`} /> : panel.icon}
+                        </span>
                         <span className="dock-tab-label">{panel.title}</span>
                         {panel.badge ? <span className="dock-tab-badge">{panel.badge}</span> : null}
                       </button>
@@ -412,6 +420,11 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, ove
                   <ContextMenu key={id} items={menu}>{tab}</ContextMenu>
                 );
               })}
+              {!locked && onAddChat && ids.some((id) => id === "chat" || id.startsWith("chat:")) ? (
+                <IconButton size="sm" label={addChatLabel ?? t("projectShell.newConversation")} className="dock-add dock-add-chat" onClick={() => onAddChat(area)}>
+                  <Plus size="sm" />
+                </IconButton>
+              ) : null}
               {closed.length ? (
                 <DropdownMenu trigger={(props) => (
                   <IconButton {...props} size="sm" label={t("panels.add")} className="dock-add"><Plus size="sm" /></IconButton>

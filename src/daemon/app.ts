@@ -27,6 +27,8 @@ import { AGENT_RUNTIME_DEFINITIONS, setPluginAgentDefinitions } from "./agent-ru
 import type { EffectiveMcpConfig, McpGuard } from "./plugin-mcp-host.js";
 import { sniffImageType } from "./image-format.js";
 import { registerModelThumbnailRoutes } from "./model-thumbnail-routes.js";
+import { indexWorkspaceSounds, writeSoundMetadata } from "./sound-library.js";
+import type { SoundMetadataOverride } from "../shared/sound-library.js";
 import { createHash, randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
 import { createReadStream } from "node:fs";
@@ -79,7 +81,7 @@ import { createGameUseTool } from "./playtest-tools.js";
 import { ExternalMcpService } from "./external-mcp.js";
 import { generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generateGameIdea, generateProjectName } from "./text-generation.js";
 import { TextModels } from "./text-models.js";
-import { answerQuickAsk } from "./quick-ask.js";
+import { answerQuickAsk, warmQuickAsk } from "./quick-ask.js";
 import { AGENT_PANEL_ID, AgentPanelError, AgentPanels } from "./agent-panels.js";
 import { ProjectNaming, type ProjectNameGenerator } from "./project-naming.js";
 import { resolveCanvasTextReferences } from "./canvas-text-references.js";
@@ -728,10 +730,13 @@ export function createApp(options: AppOptions = {}) {
         app.log.warn({ err: error }, "A playtest note could not be saved");
       });
     },
-    onQuickAsk: async (project, _client, report, signal) => {
+    onQuickAsk: async (project, _client, report, signal, onText) => {
       const tuning = await gameTuning.state(project).catch(() => undefined);
       const diagnostics = project.preview.diagnostics ?? (project.preview.diagnostic ? [project.preview.diagnostic] : undefined);
-      return answerQuickAsk(textModels, project, report, { diagnostics, tuning: tuning?.draft }, signal);
+      return answerQuickAsk(textModels, project, report, { diagnostics, tuning: tuning?.draft, onText }, signal);
+    },
+    onQuickAskWarm: async (project, _client, signal) => {
+      await warmQuickAsk(textModels, project, signal);
     },
     onPanelMessage: (project, _client, panelId, payload) => {
       events.publish(project.id, "preview.panelMessage", { panelId, payload });
@@ -848,6 +853,7 @@ export function createApp(options: AppOptions = {}) {
       models: () => agentRuntimes.models(),
       model: (ref) => agentRuntimes.model(ref.provider as AgentRuntimeId, ref.id),
       run: (request) => agentRuntimes.run(request),
+      warm: (request) => agentRuntimes.warm(request),
       defaultModel: () => agentRuntimes.settings.defaultModel(),
     },
   });
@@ -4390,6 +4396,55 @@ export function createApp(options: AppOptions = {}) {
           .header("cache-control", "no-store")
           .header("x-content-type-options", "nosniff")
           .send(createReadStream(media.absolutePath));
+      } catch (cause) {
+        if (cause instanceof WorkspaceError) return reply.code(400).send({ error: cause.message });
+        throw cause;
+      }
+    },
+  );
+
+  app.get<{ Params: { projectId: string } }>(
+    "/projects/:projectId/sounds",
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      try {
+        return await indexWorkspaceSounds(project.workspacePath);
+      } catch (cause) {
+        if (cause instanceof WorkspaceError) return reply.code(400).send({ error: cause.message });
+        throw cause;
+      }
+    },
+  );
+
+  app.patch<{ Params: { projectId: string }; Querystring: { path: string }; Body: SoundMetadataOverride }>(
+    "/projects/:projectId/sounds",
+    {
+      schema: {
+        querystring: assetPathQuerySchema,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            usageIdea: { type: "string", maxLength: 500 },
+            usageWhere: { type: "string", maxLength: 300 },
+            sourceKind: { enum: ["model", "real_life", "synthesized", "unknown", ""] },
+            realLifeType: { enum: ["person", "field_recording", "archive", "music_recording", "other", ""] },
+            person: { type: "string", maxLength: 120 },
+            modelOrTool: { type: "string", maxLength: 160 },
+            sourceDetail: { type: "string", maxLength: 300 },
+            license: { type: "string", maxLength: 160 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      try {
+        const relativePath = await validateWorkspaceFile(project.workspacePath, request.query.path);
+        const metadata = await writeSoundMetadata(project.workspacePath, relativePath, request.body);
+        return { path: relativePath, metadata: metadata ?? null };
       } catch (cause) {
         if (cause instanceof WorkspaceError) return reply.code(400).send({ error: cause.message });
         throw cause;

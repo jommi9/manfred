@@ -1,0 +1,958 @@
+/* Hybrid SFX Audition pane (Take-Bag Matrix + A/B Triage Deck + Room Bed context).
+   Uses only ui/tokens.css variables so check-style-values stays at zero violations. */
+
+.sound-audition {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-stage);
+  color: var(--color-text);
+}
+
+.audition-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.audition-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.audition-search {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.audition-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.audition-bed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+}
+
+.audition-bed-control.is-active {
+  border-color: color-mix(in srgb, var(--category-audio) 55%, transparent);
+  background: color-mix(in srgb, var(--category-audio) 10%, var(--color-surface-raised));
+}
+
+.audition-bed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  padding: 2px var(--space-1);
+}
+
+.audition-bed-toggle.is-on {
+  color: var(--category-audio);
+}
+
+.audition-bed-select {
+  max-width: 150px;
+  border: 0;
+  background: transparent;
+}
+
+.audition-bed-slider {
+  width: 64px;
+  accent-color: var(--category-audio);
+}
+
+.audition-empty {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+/* ---------------- Concept 2: Take-Bag Matrix ---------------- */
+
+.audition-matrix-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.audition-family {
+  flex: 0 0 auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.audition-family-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+}
+
+.audition-family-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0;
+}
+
+.audition-family-count {
+  color: var(--color-text-tertiary);
+  font-weight: var(--weight-regular);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.audition-family-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.audition-cue-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.audition-cue-row:first-child {
+  border-top: 0;
+}
+
+.audition-cue-row.is-selected {
+  background: color-mix(in srgb, var(--color-surface-raised) 55%, var(--color-surface));
+}
+
+.audition-cue-row.is-shuffling {
+  background: color-mix(in srgb, var(--category-audio) 8%, var(--color-surface));
+}
+
+.audition-moment-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+.audition-moment-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.audition-cue-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.audition-moment-headline {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+  line-height: 1.3;
+}
+
+.audition-moment-context-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.audition-where-link,
+.audition-where-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.audition-where-link {
+  cursor: pointer;
+}
+
+.audition-where-link:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-hover);
+}
+
+.audition-trigger-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  background: var(--color-stage);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audition-moment-detail {
+  color: var(--color-text-secondary);
+  max-width: 520px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audition-source-pill {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+.audition-missing-context {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+}
+
+.audition-context-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-stage);
+}
+
+.audition-context-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.audition-context-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.audition-take-strip-wrap {
+  padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + var(--space-3));
+}
+
+.audition-take-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.audition-take-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 146px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-stage);
+  cursor: pointer;
+}
+
+.audition-take-tile:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-hover);
+}
+
+.audition-take-tile.is-selected {
+  border-color: var(--color-text-secondary);
+}
+
+.audition-take-tile.is-playing {
+  border-color: var(--category-audio);
+  background: color-mix(in srgb, var(--category-audio) 12%, var(--color-stage));
+}
+
+.audition-take-tile.is-redo {
+  border-color: color-mix(in srgb, var(--color-danger) 65%, transparent);
+}
+
+.audition-take-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.audition-mini-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+  padding: 0;
+}
+
+.audition-mini-play:hover {
+  background: var(--category-audio);
+  color: var(--color-on-ink);
+}
+
+.audition-take-label {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.audition-take-dur,
+.audition-take-meter {
+  font-family: var(--font-mono);
+  color: var(--color-text-tertiary);
+}
+
+.audition-take-spacer {
+  flex: 1 1 auto;
+}
+
+.audition-tile-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  padding: 0;
+}
+
+.audition-tile-check.is-keep {
+  color: var(--color-success);
+}
+
+.audition-tile-check.is-redo {
+  color: var(--color-danger);
+}
+
+.audition-cue-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Inline quick-inspect strip inside Matrix */
+.audition-inline-drawer {
+  display: grid;
+  grid-template-columns: minmax(200px, 320px) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-stage);
+}
+
+.audition-inline-wave {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.audition-inline-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.audition-inline-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.audition-inline-idea {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.audition-inline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---------------- Concept 1: A/B Triage Deck ---------------- */
+
+.audition-deck-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.audition-queue {
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-app);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.audition-queue-group {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.audition-queue-group-title {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.audition-queue-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.audition-queue-item:hover {
+  background: var(--color-hover);
+}
+
+.audition-queue-item.is-active {
+  background: var(--color-selected);
+}
+
+.audition-queue-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.audition-queue-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audition-queue-sub {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+.audition-stage {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.audition-stage > * {
+  flex: 0 0 auto;
+}
+
+.audition-brief-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.audition-brief-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.audition-brief-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.audition-brief-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.audition-brief-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.audition-brief-label {
+  color: var(--color-text-tertiary);
+  font-weight: var(--weight-medium);
+}
+
+.audition-brief-value {
+  color: var(--color-text);
+  min-width: 0;
+}
+
+.audition-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.audition-ref-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.audition-chip.is-mono {
+  font-family: var(--font-mono);
+}
+
+.audition-chip.is-usage-in_use {
+  border-color: color-mix(in srgb, var(--color-success) 45%, transparent);
+  color: var(--color-success);
+}
+
+.audition-chip.is-usage-unused {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, transparent);
+  color: var(--color-warning);
+}
+
+.audition-stage-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.audition-stage-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.audition-stage-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.audition-stage-takes-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.audition-take-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.audition-take-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.audition-take-tab.is-active {
+  background: var(--color-selected);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.audition-ab-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.audition-ab-card.is-candidate.is-focused {
+  border-color: color-mix(in srgb, var(--category-audio) 65%, transparent);
+}
+
+.audition-ab-card.is-reference.is-focused {
+  border-color: var(--color-border-strong);
+}
+
+.audition-ab-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.audition-ab-badge {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+}
+
+.audition-ab-badge.is-a.is-active {
+  background: color-mix(in srgb, var(--category-audio) 20%, transparent);
+  border-color: color-mix(in srgb, var(--category-audio) 55%, transparent);
+  color: var(--category-audio);
+}
+
+.audition-ab-badge.is-b.is-active {
+  background: var(--color-selected);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.audition-ab-body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.audition-ab-empty {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding: var(--space-2) 0;
+}
+
+.audition-compare-select {
+  max-width: 280px;
+}
+
+.audition-notes-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.audition-context-line {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.audition-note-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.audition-triage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.audition-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+.audition-triage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---------------- Waveforms & Chips ---------------- */
+
+.audition-wave {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 52px;
+  border-radius: var(--radius-sm);
+  background: var(--color-stage);
+  overflow: hidden;
+}
+
+.audition-wave.is-compact {
+  flex: 0 0 24px;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+}
+
+.audition-wave.is-scrubbable {
+  cursor: pointer;
+}
+
+.audition-wave svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.audition-wave-bar {
+  fill: color-mix(in srgb, var(--color-text-tertiary) 55%, transparent);
+}
+
+.audition-wave.is-candidate.is-decoded .audition-wave-bar {
+  fill: color-mix(in srgb, var(--category-audio) 68%, transparent);
+}
+
+.audition-wave.is-candidate .audition-wave-bar.is-played {
+  fill: var(--category-audio);
+}
+
+.audition-wave.is-reference .audition-wave-bar.is-played {
+  fill: var(--color-text-secondary);
+}
+
+.audition-wave-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-text);
+  pointer-events: none;
+}
+
+.audition-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex: 0 0 auto;
+  background: var(--color-text-tertiary);
+}
+
+.audition-status-dot.is-keep {
+  background: var(--color-success);
+}
+
+.audition-status-dot.is-redo {
+  background: var(--color-danger);
+}
+
+.audition-status-dot.is-flagged {
+  background: var(--color-warning);
+}
+
+.audition-chip,
+.audition-metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.audition-metric-chip,
+.audition-mono {
+  font-family: var(--font-mono);
+}
+
+.audition-chip.is-muted {
+  color: var(--color-text-tertiary);
+}
+
+.audition-chip.is-status-keep {
+  border-color: color-mix(in srgb, var(--color-success) 50%, transparent);
+  color: var(--color-success);
+}
+
+.audition-chip.is-status-redo {
+  border-color: color-mix(in srgb, var(--color-danger) 50%, transparent);
+  color: var(--color-danger);
+}
+
+.audition-chip.is-status-unheard {
+  border-color: color-mix(in srgb, var(--color-warning) 50%, transparent);
+  color: var(--color-warning);
+}
+
+.audition-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.audition-gate.is-pass {
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+  color: var(--color-success);
+}
+
+.audition-gate.is-check {
+  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
+  color: var(--color-warning);
+}
+
+/* ---------------- Sticky Sign-Off Footer ---------------- */
+
+.audition-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.audition-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1 1 220px;
+}
+
+.audition-progress-track {
+  position: relative;
+  width: 140px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.audition-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--category-audio);
+  border-radius: var(--radius-pill);
+}
+
+.audition-progress-label {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.audition-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -4,22 +4,22 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePanel, createPanelNodes, movePanel, PanelLayout, PanelMount, PanelToolbar, showPanel, visiblePanels, type Layout, type PanelDef } from "../src/renderer/panel-layout.js";
 import { PanelTool, PanelToolsMenu } from "../src/renderer/panel-tools.js";
-import { fitLayout, gamePanelAddable, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, saveLayout, type WorkspacePanel } from "../src/renderer/workspace-layout.js";
+import { chatPanelId, collapseChatLayout, expandChatLayout, fitLayout, gamePanelAddable, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, saveLayout, type WorkspacePanel } from "../src/renderer/workspace-layout.js";
 
 const tabs = (layout: Layout) => Object.fromEntries(Object.entries(layout).map(([area, value]) => [area, value.panels.map((id) => id === value.active ? `*${id}` : id).join(",")]));
-const GAME: WorkspacePanel[] = ["chat", "game", "design", "canvas", "code", "assets"];
-const GENERAL: WorkspacePanel[] = ["chat", "design", "canvas", "code", "assets"];
+const GAME: WorkspacePanel[] = ["chat", "game", "design", "canvas", "code", "assets", "sounds"];
+const GENERAL: WorkspacePanel[] = ["chat", "design", "canvas", "code", "assets", "sounds"];
 
 beforeEach(() => localStorage.clear());
 
 describe("workspace layouts", () => {
   it("offers each project type its panels in one default layout", () => {
     expect(panelsOf({ type: "web-game", webPreviewEnabled: true })).toEqual(GAME);
-    expect(tabs(presetLayout("default", GAME))).toMatchObject({ left: "*chat", center: "*game,design,canvas,code,assets", right: "" });
+    expect(tabs(presetLayout("default", GAME))).toMatchObject({ left: "*chat", center: "*game,design,canvas,code,assets,sounds", right: "" });
     // Without a preview there is no game, and the project opens on its code.
     const general = panelsOf({ type: "general" });
     expect(general).toEqual(GENERAL);
-    expect(tabs(presetLayout("default", general)).center).toBe("*code,design,canvas,assets");
+    expect(tabs(presetLayout("default", general)).center).toBe("*code,design,canvas,assets,sounds");
     expect(panelsOf({ type: "godot-game" })).toEqual(general);
     // A General project can add the game back, where it then says how to turn the preview on.
     expect(gamePanelAddable({ type: "general" })).toBe(true);
@@ -30,21 +30,21 @@ describe("workspace layouts", () => {
     expect(panelsOf({ type: "general", pluginType: { preview: "native" } } as never, true)).toEqual(GENERAL);
     expect(panelsOf({ type: "godot-game", pluginType: { preview: "web-build" } } as never)).toEqual(GAME);
     expect(presetsFor(GAME)).toEqual(["default", "art", "code"]);
-    expect(tabs(presetLayout("code", GAME)).center).toBe("*code,game,design,canvas,assets");
+    expect(tabs(presetLayout("code", GAME)).center).toBe("*code,game,design,canvas,assets,sounds");
     expect(presetsFor(["chat", "canvas"])).toEqual(["default"]);
     // An asset canvas opens on its canvas, with its files in a Code panel.
     const canvas = panelsOf({ type: "asset-canvas" });
     expect(canvas).toEqual(["chat", "canvas", "code"]);
     expect(tabs(presetLayout("default", canvas)).center).toBe("*canvas,code");
     // Art brings the canvas forward, not the design document.
-    expect(tabs(presetLayout("art", GAME)).center).toBe("*canvas,game,design,code,assets");
+    expect(tabs(presetLayout("art", GAME)).center).toBe("*canvas,game,design,code,assets,sounds");
   });
 
   it("opens with the saved arrangement, or the chat where the old setting put it", () => {
     expect(tabs(openingLayout(GAME).layout)).toMatchObject({ left: "*chat", right: "" });
     localStorage.setItem("ohmygame:chat-layout", "right");
     const right = openingLayout(GAME).layout;
-    expect(tabs(right)).toMatchObject({ left: "", right: "*chat", center: "*game,design,canvas,code,assets" });
+    expect(tabs(right)).toMatchObject({ left: "", right: "*chat", center: "*game,design,canvas,code,assets,sounds" });
     expect(right.right.size).toBe(right.left.size);
     saveLayout({ layout: presetLayout("default", GAME), known: GAME });
     expect(tabs(openingLayout(GENERAL).layout).left).toBe("*chat");
@@ -55,12 +55,12 @@ describe("workspace layouts", () => {
     const saved = { layout: closePanel(movePanel(fallback, "code", "right"), "assets"), known: GAME };
     // Closed panels stay closed; a panel the project doesn't offer is left out,
     // and its area shows the default's tab.
-    expect(tabs(fitLayout(saved, GAME, fallback))).toMatchObject({ center: "*game,design,canvas", right: "*code" });
-    expect(tabs(fitLayout(saved, GENERAL, presetLayout("default", GENERAL))).center).toBe("*design,canvas");
+    expect(tabs(fitLayout(saved, GAME, fallback))).toMatchObject({ center: "*game,design,canvas,sounds", right: "*code" });
+    expect(tabs(fitLayout(saved, GENERAL, presetLayout("default", GENERAL))).center).toBe("*design,canvas,sounds");
     // A game's panel, never seen before, opens where the default puts it; the
     // panels it shares with the other types stay where they were.
     const withoutGame = { layout: closePanel(movePanel(presetLayout("default", GENERAL), "code", "right"), "assets"), known: GENERAL };
-    expect(tabs(fitLayout(withoutGame, GAME, fallback))).toMatchObject({ left: "*chat", center: "*design,canvas,game", right: "*code" });
+    expect(tabs(fitLayout(withoutGame, GAME, fallback))).toMatchObject({ left: "*chat", center: "*design,canvas,sounds,game", right: "*code" });
   });
 
   it("opens a plugin's panels in the areas it names, and keeps them closed once closed", () => {
@@ -69,7 +69,7 @@ describe("workspace layouts", () => {
     const homes = { [preview]: "right", [log]: "bottom" } as const;
     const offered = [...GAME, preview, log];
     const fallback = presetLayout("default", offered, homes);
-    expect(tabs(fallback)).toMatchObject({ left: "*chat", center: "*game,design,canvas,code,assets", right: `*${preview}`, bottom: `*${log}` });
+    expect(tabs(fallback)).toMatchObject({ left: "*chat", center: "*game,design,canvas,code,assets,sounds", right: `*${preview}`, bottom: `*${log}` });
     // A saved layout from before the plugin gets its panels where they belong.
     const before = { layout: presetLayout("default", GAME), known: GAME };
     expect(tabs(fitLayout(before, offered, fallback))).toMatchObject({ right: `*${preview}`, bottom: `*${log}` });
@@ -102,7 +102,7 @@ describe("workspace layouts", () => {
     const older = ["chat", "story"] as never as WorkspacePanel[];
     const story = { layout: presetLayout("default", older), known: older };
     const general = panelsOf({ type: "godot-game" });
-    expect(tabs(fitLayout(story, general, presetLayout("default", general))).center).toBe("*code,design,canvas,assets");
+    expect(tabs(fitLayout(story, general, presetLayout("default", general))).center).toBe("*code,design,canvas,assets,sounds");
   });
 
   it("keeps the other types' panels when a General project's layout changes", () => {
@@ -111,28 +111,28 @@ describe("workspace layouts", () => {
     const merged = mergeLayout(game, general, movePanel(general, "chat", "right"), GENERAL);
     expect(merged.known).toEqual(expect.arrayContaining(GAME));
     // Back in a game, the chat follows to the right and Code stays where it was.
-    expect(tabs(fitLayout(merged, GAME, presetLayout("default", GAME)))).toMatchObject({ left: "", center: "*game,design,canvas,assets", right: "code,*chat" });
+    expect(tabs(fitLayout(merged, GAME, presetLayout("default", GAME)))).toMatchObject({ left: "", center: "*game,design,canvas,assets,sounds", right: "code,*chat" });
   });
 
   it("keeps a game's front tab when a project without it changes nothing there", () => {
     const game = { layout: presetLayout("default", GAME), known: GAME };
     const general = GENERAL;
     const fitted = fitLayout(game, general, presetLayout("default", general));
-    expect(tabs(fitted).center).toBe("design,canvas,*code,assets");
+    expect(tabs(fitted).center).toBe("design,canvas,*code,assets,sounds");
     // Bringing Design forward there changes the front tab, but not the order.
     const merged = mergeLayout(game, fitted, showPanel(fitted, "design", "center"), general);
-    expect(tabs(merged.layout).center).toBe("game,*design,canvas,code,assets");
+    expect(tabs(merged.layout).center).toBe("game,*design,canvas,code,assets,sounds");
     // Moving the chat only, the game keeps Game in front.
     const moved = mergeLayout(game, fitted, movePanel(fitted, "chat", "right"), general);
-    expect(tabs(moved.layout)).toMatchObject({ center: "*game,design,canvas,code,assets", right: "*chat" });
+    expect(tabs(moved.layout)).toMatchObject({ center: "*game,design,canvas,code,assets,sounds", right: "*chat" });
   });
 
   it("moves, closes and shows panels", () => {
     const layout = presetLayout("default", GAME);
     const moved = movePanel(layout, "chat", "right");
     expect(tabs(moved)).toMatchObject({ left: "", right: "*chat" });
-    expect(tabs(closePanel(layout, "game")).center).toBe("*design,canvas,code,assets");
-    expect(tabs(showPanel(closePanel(layout, "game"), "game", "center")).center).toBe("design,canvas,code,assets,*game");
+    expect(tabs(closePanel(layout, "game")).center).toBe("*design,canvas,code,assets,sounds");
+    expect(tabs(showPanel(closePanel(layout, "game"), "game", "center")).center).toBe("design,canvas,code,assets,sounds,*game");
     expect(visiblePanels(moved, new Set(["chat", "game", "code"])).sort()).toEqual(["chat", "game"]);
   });
 });
@@ -334,5 +334,46 @@ describe("the panel layout", () => {
     await render(layout);
     expect([...container.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute("aria-label"))).toEqual(["Chat", "Game", "Code (2)"]);
     expect(container.querySelector(".dock")!.classList.contains("is-stacked")).toBe(false);
+  });
+
+  it("expands and collapses dockable chat tabs across areas without leaking conversation ids into the shared layout", () => {
+    const base = presetLayout("default", GAME);
+    const expanded = expandChatLayout(base, [{ conversationId: "c1" }, { conversationId: "c2" }], { left: "c1" }, "c1");
+    expect(tabs(expanded)).toMatchObject({ left: "*chat:c1,chat:c2", right: "" });
+
+    // Dragging the second chat tab to the right area keeps "chat" in left for the shared layout.
+    const split = movePanel(expanded, chatPanelId("c2"), "right");
+    const collapsed = collapseChatLayout(split, "left");
+    expect(tabs(collapsed.base)).toMatchObject({ left: "*chat", right: "" });
+    expect(collapsed.chatTabs).toEqual([{ conversationId: "c1" }, { conversationId: "c2", area: "right" }]);
+    expect(collapsed.activeByArea).toEqual({ left: "c1", right: "c2" });
+
+    // Re-expanding restores the split chat tab on the right.
+    const restored = expandChatLayout(collapsed.base, collapsed.chatTabs, collapsed.activeByArea, "c1");
+    expect(tabs(restored)).toMatchObject({ left: "*chat:c1", right: "*chat:c2" });
+  });
+
+  it("renders chat tab status indicators and the + add-chat button", async () => {
+    const onAddChat = vi.fn();
+    const chatPanels: PanelDef[] = [
+      { id: "chat:c1", title: "Fireflies", icon: createElement("i"), status: "running", home: "left", content: createElement("p", null, "c1") },
+      { id: "chat:c2", title: "Sound FX", icon: createElement("i"), status: "waiting", home: "left", content: createElement("p", null, "c2") },
+      { id: "game", title: "Game", icon: createElement("i"), home: "center", content: createElement("p", null, "game") },
+    ];
+    const chatLayout: Layout = {
+      left: { panels: ["chat:c1", "chat:c2"], active: "chat:c1", size: 380 },
+      center: { panels: ["game"], active: "game", size: 0 },
+      right: { panels: [], size: 280 },
+      bottom: { panels: [], size: 240 },
+    };
+    await act(async () => root.render(createElement(PanelLayout, {
+      layout: chatLayout, panels: chatPanels, onChange: vi.fn(), onAddChat, addChatLabel: "New chat", empty: null,
+    })));
+    expect(container.querySelector(".dock-tab-status.is-running")).not.toBeNull();
+    expect(container.querySelector(".dock-tab-status.is-waiting")).not.toBeNull();
+    const addBtn = container.querySelector<HTMLButtonElement>(".dock-area-left .dock-add-chat");
+    expect(addBtn).not.toBeNull();
+    await act(async () => addBtn!.click());
+    expect(onAddChat).toHaveBeenCalledWith("left");
   });
 });

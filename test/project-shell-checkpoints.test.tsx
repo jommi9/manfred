@@ -417,7 +417,7 @@ describe("project shell layout", () => {
     // A General project without a preview offers no game panel. The design
     // route brings its canvas forward, beside the design document.
     expect(tabs("left")).toEqual(["*Chat"]);
-    expect(tabs("center")).toEqual(["Code", "Design", "*Canvas", "Assets"]);
+    expect(tabs("center")).toEqual(["Code", "Design", "*Canvas", "Assets", "Sounds"]);
     const composer = document.querySelector(".composer");
     expect(composer).not.toBeNull();
     await click("Close Chat");
@@ -467,7 +467,7 @@ describe("project shell layout", () => {
     await act(async () => container.querySelector<HTMLButtonElement>(".dock-area-center .dock-add")!.click());
     await act(async () => menuItem("Game").click());
     await settle();
-    expect(tabs("center")).toEqual(["Code", "Design", "Canvas", "Assets", "*Game"]);
+    expect(tabs("center")).toEqual(["Code", "Design", "Canvas", "Assets", "Sounds", "*Game"]);
     expect(container.querySelector(".project-top-play")).toBeNull();
   });
 });

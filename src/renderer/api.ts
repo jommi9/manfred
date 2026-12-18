@@ -95,6 +95,7 @@ import {
 } from "../shared/contracts.js";
 import type { AccountRuntimeId, AccountProfileIds, AgentAccountProfile, AgentAccountProfileStatus, AgentRuntimeId, AgentRuntimeLoginResponse, AgentRuntimeStatus, AnswerApprovalRequest, ApprovalDecision, UpdateAgentAccountProfileRequest, UpdateAgentRuntimeRequest } from "../shared/agent-runtimes.js";
 import type { AudioModelCatalog, AudioVoicePage } from "../shared/audio.js";
+import type { SoundLibraryIndex, SoundMetadataOverride } from "../shared/sound-library.js";
 import type { DesktopUpdateState } from "../shared/desktop-update.js";
 import type { WorkspaceGitChanges, WorkspaceGitFileView } from "../shared/workspace-git.js";
 import type { ExampleSummary, ProjectTemplateSummary } from "../shared/examples.js";
@@ -274,7 +275,20 @@ export async function streamProjectActivity(signal: AbortSignal, onSnapshot: (sn
   return streamSnapshots("/projects/activity/events", signal, onSnapshot);
 }
 
-export async function streamSnapshots<T>(path: string, signal: AbortSignal, onSnapshot: (value: T) => void): Promise<void> {
+interface SharedSnapshotChannel {
+  controller: AbortController;
+  listeners: Set<(value: unknown) => void>;
+  hasLatest: boolean;
+  latest: unknown;
+}
+
+const sharedSnapshotChannels = new Map<string, SharedSnapshotChannel>();
+
+async function runSnapshotStream(
+  path: string,
+  signal: AbortSignal,
+  onSnapshot: (value: unknown) => void,
+): Promise<void> {
   while (!signal.aborted) {
     const connection = new AbortController();
     const unsubscribe = subscribeRuntimeConnection(() => connection.abort());
@@ -288,7 +302,7 @@ export async function streamSnapshots<T>(path: string, signal: AbortSignal, onSn
       if (!response.ok || !response.body) throw new ApiError(`Snapshot stream failed with ${response.status}`, response.status);
       await readEventBlocks(response.body, (block) => {
         const data = eventData(block);
-        if (data) onSnapshot(JSON.parse(data) as T);
+        if (data) onSnapshot(JSON.parse(data));
       }, connectionSignal);
     } catch {
       // Keep the last state during a temporary runtime disconnect.
@@ -298,6 +312,94 @@ export async function streamSnapshots<T>(path: string, signal: AbortSignal, onSn
     if (signal.aborted) return;
     await reconnectDelay(signal);
   }
+}
+
+function startSharedSnapshotChannel(key: string, path: string, channel: SharedSnapshotChannel): void {
+  const signal = channel.controller.signal;
+  let bus: BroadcastChannel | undefined;
+  let leader = false;
+
+  const deliver = (value: unknown, broadcast: boolean) => {
+    if (signal.aborted) return;
+    channel.hasLatest = true;
+    channel.latest = value;
+    for (const listener of [...channel.listeners]) listener(value);
+    if (broadcast && bus) {
+      try { bus.postMessage({ type: "snapshot", value }); } catch {}
+    }
+  };
+
+  // Share one SSE connection across tabs on the same origin so multiple tabs do not
+  // exhaust the browser's 6-connection HTTP/1.1 per-origin pool.
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (typeof BroadcastChannel === "function" && typeof locks?.request === "function") {
+    try {
+      const channelName = `ohmygame:snapshot:${key}`;
+      bus = new BroadcastChannel(channelName);
+      bus.onmessage = (event: MessageEvent) => {
+        const payload = event.data as { type?: string; value?: unknown } | null;
+        if (!payload) return;
+        if (payload.type === "snapshot") {
+          deliver(payload.value, false);
+        } else if (payload.type === "ping" && leader && channel.hasLatest) {
+          try { bus?.postMessage({ type: "snapshot", value: channel.latest }); } catch {}
+        }
+      };
+      signal.addEventListener("abort", () => { bus?.close(); }, { once: true });
+      bus.postMessage({ type: "ping" });
+      void locks.request(channelName, { signal }, async () => {
+        if (signal.aborted) return;
+        leader = true;
+        try {
+          await runSnapshotStream(path, signal, (value) => deliver(value, true));
+        } finally {
+          leader = false;
+        }
+      }).catch(() => {
+        if (!signal.aborted) {
+          void runSnapshotStream(path, signal, (value) => deliver(value, false));
+        }
+      });
+      return;
+    } catch {
+      bus?.close();
+      bus = undefined;
+    }
+  }
+
+  void runSnapshotStream(path, signal, (value) => deliver(value, false));
+}
+
+export async function streamSnapshots<T>(path: string, signal: AbortSignal, onSnapshot: (value: T) => void): Promise<void> {
+  if (signal.aborted) return;
+  const key = apiUrl(path);
+  let channel = sharedSnapshotChannels.get(key);
+  if (!channel) {
+    channel = {
+      controller: new AbortController(),
+      listeners: new Set(),
+      hasLatest: false,
+      latest: undefined,
+    };
+    sharedSnapshotChannels.set(key, channel);
+    startSharedSnapshotChannel(key, path, channel);
+  }
+  const listener = (value: unknown) => onSnapshot(value as T);
+  channel.listeners.add(listener);
+  return new Promise<void>((resolve) => {
+    const cleanup = () => {
+      channel.listeners.delete(listener);
+      if (channel.listeners.size === 0 && sharedSnapshotChannels.get(key) === channel) {
+        sharedSnapshotChannels.delete(key);
+        channel.controller.abort();
+      }
+      resolve();
+    };
+    signal.addEventListener("abort", cleanup, { once: true });
+    if (channel.hasLatest) {
+      listener(channel.latest);
+    }
+  });
 }
 
 export async function listExamples(): Promise<ExampleSummary[]> {
@@ -1416,9 +1518,28 @@ export async function getWorkspaceAsset(projectId: string, filePath: string, sig
   const response = await fetch(apiUrl(`/projects/${projectId}/files/raw?path=${encodeURIComponent(filePath)}`), {
     headers: runtimeHeaders(),
     ...(signal ? { signal } : {}),
+  }).catch((error: unknown) => {
+    // As in request(): "Failed to fetch" means the service didn't answer.
+    if (error instanceof TypeError) throw new ServiceUnreachableError();
+    throw error;
   });
   if (!response.ok) throw await responseError(response);
   return response.blob();
+}
+
+export async function getProjectSoundLibrary(projectId: string): Promise<SoundLibraryIndex> {
+  return request(`/projects/${projectId}/sounds`);
+}
+
+export async function updateProjectSoundMetadata(
+  projectId: string,
+  filePath: string,
+  metadata: SoundMetadataOverride,
+): Promise<{ path: string; metadata: SoundMetadataOverride | null }> {
+  return request(`/projects/${projectId}/sounds?path=${encodeURIComponent(filePath)}`, {
+    method: "PATCH",
+    body: JSON.stringify(metadata),
+  });
 }
 
 export async function listConversations(projectId: string): Promise<ConversationSummary[]> {

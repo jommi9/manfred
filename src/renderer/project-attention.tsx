@@ -28,6 +28,7 @@ class ProjectAttention {
   epoch = () => this.#epoch;
   project = (projectId: string) => this.#projects.get(projectId);
   conversation = (target: Target) => this.#conversations.get(conversationKey(target));
+  conversationsSnapshot = () => this.#conversations;
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
@@ -135,6 +136,12 @@ export function useProjectAttention(projectId: string, conversationId?: string):
   const attention = useContext(AttentionContext);
   return useSyncExternalStore(attention.subscribe, () => conversationId
     ? attention.conversation({ projectId, conversationId }) : attention.project(projectId));
+}
+
+export function useConversationAttentionLookup(projectId: string): (conversationId: string) => Attention | undefined {
+  const attention = useContext(AttentionContext);
+  const map = useSyncExternalStore(attention.subscribe, attention.conversationsSnapshot);
+  return (conversationId: string) => map.get(conversationKey({ projectId, conversationId }));
 }
 
 export function attentionLabel(attention: Attention | undefined): string | undefined {

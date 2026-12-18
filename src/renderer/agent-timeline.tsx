@@ -5,6 +5,7 @@ import { sendsMessage } from "./general-preferences.js";
 import {
   Check,
   ChatSquare,
+  CircleCheck,
   Film,
   GitBranch,
   Spinner,
@@ -16,6 +17,7 @@ import {
   Gamepad2,
   Image,
   InfoCircle,
+  LogIn,
   Pencil,
   Plug,
   RefreshCw,
@@ -29,7 +31,10 @@ import {
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ConversationAttachment, ConversationCapabilities, LimitResume, PromptContextLabel, PromptImage, ThreadItem, ThreadItemError, ToolArtifact, Turn as ThreadTurn } from "../shared/contracts.js";
-import { getWorkspaceAsset } from "./api.js";
+import { isAccountRuntimeId, isAgentRuntimeId, type AgentRuntimeId } from "../shared/agent-runtimes.js";
+import { getWorkspaceAsset, listAccountProfiles, loginAgentRuntime, notifyAgentModelsChanged, recheckAgentRuntime } from "./api.js";
+import { CommandText } from "./command-text.js";
+import { ExternalLinkFallback, useExternalLink } from "./external-link.js";
 import { terminalAgentItemId } from "../shared/turns.js";
 import { splitPluginMentions } from "../shared/plugins.js";
 import { PluginGlyph, PluginMentionGlyph } from "./plugin-icons.js";
@@ -49,7 +54,7 @@ import { LazyDetails } from "./lazy-details.js";
 import { agentErrorDiagnosticRows, agentErrorDiagnosticText, agentErrorPresentation } from "./agent-error-presentation.js";
 import { language, t } from "./i18n.js";
 import { scheduleTime } from "./later-command.js";
-import { settingsHash, type SettingsSection } from "./routes.js";
+import { settingsHash } from "./routes.js";
 import { Button, Switch, Tooltip } from "./ui/index.js";
 import { TurnChangesFooter, TurnChangesViews, type TurnChangesControls } from "./turn-changes.js";
 
@@ -76,6 +81,8 @@ interface AgentTimelineProps {
   /** The continue after a usage limit, shown on the error card of the turn that failed last. */
   limitResume?: LimitResume;
   onLimitResumeChange?: (on: boolean) => void;
+  /** The coding agent and profile active on this conversation, for inline sign-in recovery. */
+  activeAgentAuth?: { runtime: AgentRuntimeId; profileId?: string };
 }
 
 const ModelRevision = createContext(0);
@@ -83,6 +90,7 @@ const WorkspaceLinkContext = createContext<Pick<AgentTimelineProps, "workspacePa
 const PluginsContext = createContext<ConversationCapabilities["plugins"]>([]);
 const NO_PLUGINS: ConversationCapabilities["plugins"] = [];
 const LimitResumeContext = createContext<(LimitResume & { onChange?: (on: boolean) => void }) | undefined>(undefined);
+const ActiveAgentAuthContext = createContext<AgentTimelineProps["activeAgentAuth"]>(undefined);
 /** Sends the failed latest message again, on the turn whose error card offers it. */
 const RetryContext = createContext<{ onRetry: () => void; disabled: boolean } | undefined>(undefined);
 const completedDisplays = new WeakMap<ThreadTurn, TurnDisplay>();
@@ -100,7 +108,7 @@ export const AgentTimeline = memo(function AgentTimeline(props: AgentTimelinePro
 
 const HISTORY_PAGE = 40;
 
-function ConversationTimeline({ turns: sourceTurns, projectId = "", workspacePath, onOpenWorkspaceFile, onOpenInBrowser, revisionDisabled, onRevise, changeControls, workspaceRevision, onAddToChat, onBranch, branchDisabled, waitingForInput = false, plugins = NO_PLUGINS, limitResume, onLimitResumeChange }: AgentTimelineProps) {
+function ConversationTimeline({ turns: sourceTurns, projectId = "", workspacePath, onOpenWorkspaceFile, onOpenInBrowser, revisionDisabled, onRevise, changeControls, workspaceRevision, onAddToChat, onBranch, branchDisabled, waitingForInput = false, plugins = NO_PLUGINS, limitResume, onLimitResumeChange, activeAgentAuth }: AgentTimelineProps) {
   const [selectionRoot, setSelectionRoot] = useState<HTMLDivElement | null>(null);
   const [editingItemId, setEditingItemId] = useState<string>();
   const [draft, setDraft] = useState("");
@@ -211,7 +219,8 @@ function ConversationTimeline({ turns: sourceTurns, projectId = "", workspacePat
   return (
     <WorkspaceLinkContext.Provider value={workspaceLinks}>
       <PluginsContext.Provider value={plugins}>
-        <div className="agent-timeline-selection-root" ref={setSelectionRoot}>
+        <ActiveAgentAuthContext.Provider value={activeAgentAuth}>
+          <div className="agent-timeline-selection-root" ref={setSelectionRoot}>
           {start > 0 ? <Button size="sm" variant="ghost" onClick={loadEarlier}>{t("timeline.earlierMessages")}</Button> : null}
           <TurnChangesViews key={turns[0]?.conversationId} workspaceRevision={workspaceRevision}>
             {visible.map((turn, index) => (
@@ -248,6 +257,7 @@ function ConversationTimeline({ turns: sourceTurns, projectId = "", workspacePat
           </TurnChangesViews>
           {onAddToChat ? <SelectedTextMenu root={selectionRoot} onAdd={onAddToChat} /> : null}
         </div>
+        </ActiveAgentAuthContext.Provider>
       </PluginsContext.Provider>
     </WorkspaceLinkContext.Provider>
   );
@@ -299,7 +309,7 @@ const Turn = memo(function Turn({ turn, waitingForInput, steeringPending = false
     return () => window.clearTimeout(timer);
   }, [turn, active]);
   const display = useMemo(() => active ? projectTurnDisplay(turn, displayTime, waitingForInput) : turnDisplay(turn), [turn, active, displayTime, waitingForInput]);
-  const fileChanges = changeControls && display.status !== "inProgress" && display.user?.checkpointId && display.user.changes && display.user.changes.files > 0
+  const fileChanges = changeControls && display.status !== "inProgress" && display.user?.checkpointId && display.user.changes && (display.user.changes.files > 0 || display.user.changes.concurrent)
     ? <TurnChangesFooter checkpointId={display.user.checkpointId} changes={display.user.changes} controls={changeControls} />
     : null;
   return (
@@ -809,12 +819,16 @@ function AgentErrorActivity({ error, retry, active = false }: { error: ThreadIte
 
 const NETWORK_ERRORS = new Set(["dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "network_error"]);
 
-/** The settings page that fixes an error, where its guidance points there. */
-function errorSettings(code: ThreadItemError["code"]): SettingsSection | undefined {
-  if (code === "runtime_incompatible" || code === "runtime_probe_failed") return "agents";
-  if (code === "model_not_configured" || code === "authentication_failed") return "providers";
-  return code && NETWORK_ERRORS.has(code) ? "network" : undefined;
+/** The settings URL that fixes an error, deep-linking to the coding agent when known. */
+function errorSettingsTarget(code: ThreadItemError["code"], runtimeId?: AgentRuntimeId): string | undefined {
+  if (code === "runtime_incompatible" || code === "runtime_probe_failed") return settingsHash("agents", runtimeId);
+  if (code === "authentication_failed") return runtimeId ? settingsHash("agents", runtimeId) : settingsHash("providers");
+  if (code === "model_not_configured") return settingsHash("providers");
+  return code && NETWORK_ERRORS.has(code) ? settingsHash("network") : undefined;
 }
+
+const SIGN_IN_POLL_MS = 2_500;
+const SIGN_IN_POLL_LIMIT_MS = 3 * 60_000;
 
 /**
  * A turn that ended on an error: what happened and what to do, with the
@@ -823,18 +837,97 @@ function errorSettings(code: ThreadItemError["code"]): SettingsSection | undefin
 function AgentErrorCard({ error }: { error: ThreadItemError }) {
   const [open, setOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [signingIn, setSigningIn] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [login, setLogin] = useState<{ url?: string; command?: string }>();
+  const [loginError, setLoginError] = useState<string>();
+  const link = useExternalLink();
   const copied = copyStatus === "copied";
-  useEffect(() => { setCopyStatus("idle"); }, [error]);
+  useEffect(() => {
+    setCopyStatus("idle");
+    setSigningIn(false);
+    setSignedIn(false);
+    setLogin(undefined);
+    setLoginError(undefined);
+  }, [error]);
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopyStatus("idle"), 1_500);
     return () => window.clearTimeout(timer);
   }, [copied]);
-  const presentation = agentErrorPresentation(error);
-  const preview = error.code ? "" : error.message.replace(/\s+/g, " ").trim();
-  const settings = errorSettings(error.code);
   const limitResume = useContext(LimitResumeContext);
   const retry = useContext(RetryContext);
+  const activeAgentAuth = useContext(ActiveAgentAuthContext);
+  const runtimeId: AgentRuntimeId | undefined = error.diagnostics?.provider
+    ? (isAgentRuntimeId(error.diagnostics.provider) ? error.diagnostics.provider : undefined)
+    : (retry ? activeAgentAuth?.runtime : undefined);
+  const profileId = runtimeId && activeAgentAuth?.runtime === runtimeId && isAccountRuntimeId(runtimeId)
+    ? activeAgentAuth.profileId
+    : undefined;
+  const canSignIn = error.code === "authentication_failed" && Boolean(runtimeId);
+  const presentation = agentErrorPresentation(
+    runtimeId && !error.diagnostics?.provider
+      ? { ...error, diagnostics: { ...error.diagnostics, provider: runtimeId } }
+      : error,
+  );
+  const preview = error.code ? "" : error.message.replace(/\s+/g, " ").trim();
+  const settingsTarget = errorSettingsTarget(error.code, runtimeId);
+
+  useEffect(() => {
+    if (!canSignIn || !runtimeId || !login || signedIn) return;
+    let disposed = false;
+    let checking = false;
+    const deadline = Date.now() + SIGN_IN_POLL_LIMIT_MS;
+    const checkSignedIn = async () => {
+      if (disposed || checking) return;
+      if (Date.now() > deadline) return;
+      checking = true;
+      try {
+        const isSignedIn = isAccountRuntimeId(runtimeId) && profileId
+          ? (await listAccountProfiles(runtimeId, true)).find((profile) => profile.id === profileId)?.auth.status === "signed-in"
+          : (await recheckAgentRuntime(runtimeId)).auth.status === "signed-in";
+        if (!disposed && isSignedIn) {
+          setSignedIn(true);
+          setLoginError(undefined);
+          notifyAgentModelsChanged();
+        }
+      } catch {
+        // Keep waiting; the user can still retry manually.
+      } finally {
+        checking = false;
+      }
+    };
+    const onFocus = () => { void checkSignedIn(); };
+    window.addEventListener("focus", onFocus);
+    const interval = window.setInterval(() => {
+      if (Date.now() > deadline) {
+        window.clearInterval(interval);
+        return;
+      }
+      void checkSignedIn();
+    }, SIGN_IN_POLL_MS);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(interval);
+    };
+  }, [canSignIn, runtimeId, profileId, login, signedIn]);
+
+  async function startSignIn() {
+    if (!runtimeId || signingIn) return;
+    setSigningIn(true);
+    setLoginError(undefined);
+    try {
+      const started = await loginAgentRuntime(runtimeId, profileId);
+      setLogin(started);
+      if (started.url) await link.open(started.url);
+    } catch (cause) {
+      setLoginError(cause instanceof Error && cause.message ? cause.message : t("timeline.signIn.failed"));
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
   async function copyDiagnostics() {
     try {
       await navigator.clipboard.writeText(agentErrorDiagnosticText(error));
@@ -849,6 +942,28 @@ function AgentErrorCard({ error }: { error: ThreadItemError }) {
       </div>
       {preview ? <p className="agent-error-preview" title={preview}>{preview}</p> : null}
       <p className="agent-error-text">{presentation.message}</p>
+      {signedIn ? (
+        <p className="agent-error-login agent-error-login-ready" role="status">
+          <CircleCheck size="sm" aria-hidden="true" />
+          <span>{t("timeline.signIn.ready")}</span>
+        </p>
+      ) : null}
+      {!signedIn && login?.url && link.failedUrl !== login.url ? (
+        <p className="agent-error-login" role="status">
+          <span>{t("timeline.signIn.browserHint")}</span>{" "}
+          <button type="button" className="coding-agent-link" onClick={() => void link.open(login.url!)}>
+            {t("timeline.signIn.openPage")}
+          </button>
+        </p>
+      ) : null}
+      {!signedIn && !login?.url && login?.command ? (
+        <div className="agent-error-login agent-error-login-command" role="status">
+          <p className="agent-error-text">{t("timeline.signIn.commandHint")}</p>
+          <CommandText command={login.command} />
+        </div>
+      ) : null}
+      {!signedIn ? <ExternalLinkFallback url={link.failedUrl} /> : null}
+      {loginError ? <p className="agent-error-login agent-error-login-error" role="status">{loginError}</p> : null}
       {open ? (
         <dl className="agent-error-rows">{agentErrorDiagnosticRows(error).map(([label, value], index) => <div key={`${label}:${index}`}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       ) : null}
@@ -858,8 +973,13 @@ function AgentErrorCard({ error }: { error: ThreadItemError }) {
         <Switch size="sm" label={t("timeline.limitResume.label")} checked={limitResume.state === "armed"} onChange={(on) => limitResume.onChange?.(on)} />
       </div> : null}
       <div className="agent-error-actions">
-        {retry ? <Button size="sm" variant="primary" icon={<RefreshCw size="sm" />} disabled={retry.disabled} onClick={retry.onRetry}>{t("common.retry")}</Button> : null}
-        {settings ? <Button size="sm" onClick={() => { window.location.hash = settingsHash(settings); }}>{t("timeline.openSettings")}</Button> : null}
+        {canSignIn && !signedIn ? (
+          <Button size="sm" variant="primary" icon={signingIn ? <Spinner size="sm" /> : <LogIn size="sm" />} disabled={signingIn} onClick={() => void startSignIn()}>
+            {signingIn ? t("timeline.signIn.starting") : t("common.signIn")}
+          </Button>
+        ) : null}
+        {retry ? <Button size="sm" variant={canSignIn && !signedIn ? "secondary" : "primary"} icon={<RefreshCw size="sm" />} disabled={retry.disabled} onClick={retry.onRetry}>{t("common.retry")}</Button> : null}
+        {settingsTarget ? <Button size="sm" onClick={() => { window.location.hash = settingsTarget; }}>{t("timeline.openSettings")}</Button> : null}
         <span className="agent-error-spacer" />
         {open ? <Button size="sm" variant="ghost" onClick={() => void copyDiagnostics()}>{copied ? t("timeline.diagnosticsCopied") : t("timeline.copyDiagnostics")}</Button> : null}
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? t("timeline.hideDetails") : t("timeline.showDetails")}</Button>

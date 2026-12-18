@@ -253,6 +253,61 @@ describe("renderer event stream", () => {
     expect(snapshots).toEqual([first, second]);
   });
 
+  it("multiplexes concurrent activity subscribers onto a single SSE connection and replays the latest snapshot to late joiners", async () => {
+    installWindow();
+    const first = { activity: [{ projectId: "project", status: "running" }], names: [] };
+    const second = { activity: [], names: [{ id: "project", name: "Moon Garden", nameSource: "ai" }] };
+    let push!: (chunk: string) => void;
+    let streamSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      streamSignal = init?.signal ?? undefined;
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          push = (chunk: string) => controller.enqueue(new TextEncoder().encode(chunk));
+        },
+      }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const a = new AbortController();
+    const b = new AbortController();
+    const c = new AbortController();
+    const seenA: unknown[] = [];
+    const seenB: unknown[] = [];
+    const seenC: unknown[] = [];
+
+    const pA = streamProjectActivity(a.signal, (snapshot) => seenA.push(snapshot));
+    const pB = streamProjectActivity(b.signal, (snapshot) => seenB.push(snapshot));
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    push(`: connected\n\nevent: activity\ndata: ${JSON.stringify(first)}\n\n`);
+    await vi.waitFor(() => {
+      expect(seenA).toEqual([first]);
+      expect(seenB).toEqual([first]);
+    });
+
+    // Late subscriber receives the cached latest snapshot without opening a new connection.
+    const pC = streamProjectActivity(c.signal, (snapshot) => seenC.push(snapshot));
+    expect(seenC).toEqual([first]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    push(`event: activity\ndata: ${JSON.stringify(second)}\n\n`);
+    await vi.waitFor(() => {
+      expect(seenA).toEqual([first, second]);
+      expect(seenB).toEqual([first, second]);
+      expect(seenC).toEqual([first, second]);
+    });
+
+    a.abort();
+    b.abort();
+    await Promise.all([pA, pB]);
+    expect(streamSignal?.aborted).toBe(false);
+
+    c.abort();
+    await pC;
+    expect(streamSignal?.aborted).toBe(true);
+  });
+
   it("reloads a snapshot after the event cursor expires", async () => {
     installWindow();
     const urls: string[] = [];

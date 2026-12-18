@@ -165,9 +165,23 @@ export interface AgentRunRequest {
   resume?: string;
   /** Keeps the native session, returned as `nativeSession`, for a later run to continue. */
   keepSession?: boolean;
+  /** Reuses a persistent warm sealed CLI process for this key when the runtime supports it. */
+  warmKey?: string;
   signal?: AbortSignal;
   /** The answer so far, each time it grows; a later text block replaces an earlier one. */
   onText?(text: string): void;
+}
+
+export interface AgentWarmRequest {
+  runtime: AgentRuntimeId;
+  profileId?: string;
+  model: string;
+  reasoningLevel?: string;
+  instructions: string;
+  warmKey: string;
+  /** Sends a 1-token priming ping once per warm session to open TLS and fill Anthropic's prompt cache. */
+  prime?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface AgentRunResult {
@@ -177,6 +191,8 @@ export interface AgentRunResult {
   usage?: NativeUsage;
   stopReason: "stop" | "aborted";
   nativeSession?: string;
+  /** True when the turn ran on an already-booted warm CLI process. */
+  reusedSession?: boolean;
 }
 
 /** Whether an agent can run sealed: the built-in CLIs with their own adapter can, ACP agents when they declare how. */
@@ -203,6 +219,25 @@ function driverFor(runtime: AgentRuntimeId, context: DriverContext): NativeDrive
       ...(definition.loginCommand ? { loginCommand: definition.loginCommand } : {}),
     },
   );
+}
+
+const WARM_SEALED_IDLE_MS = 10 * 60_000;
+const WARM_SEALED_MAX_TURNS = 12;
+
+interface WarmSealedEntry {
+  key: string;
+  requestSignature: string;
+  signature: string;
+  driver: ClaudeCodeDriver;
+  folder: { path: string; remove(): Promise<void> };
+  revoke: Set<() => void>;
+  ready: Promise<void>;
+  queue: Promise<void>;
+  turns: number;
+  warmed: boolean;
+  primed: boolean;
+  disposed: boolean;
+  idleTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -241,6 +276,7 @@ export class AgentRuntimeService {
   #logins = new Map<string, () => Promise<void>>();
   #limitWrites: Promise<void> = Promise.resolve();
   #pluginAgents: Promise<void> = Promise.resolve();
+  #warmSealed = new Map<string, WarmSealedEntry>();
   readonly #root: string;
 
   constructor(
@@ -759,6 +795,32 @@ export class AgentRuntimeService {
       throw new Error(`${definition.name} is turned off. Turn it on in Settings → Agents to continue.`);
     if (!standaloneRuntime(runtime))
       throw new Error(`${definition.name} can only be used in conversations`);
+    if (
+      request.warmKey &&
+      runtime === "claude-code-cli" &&
+      !request.tools?.length &&
+      !request.resume &&
+      !request.keepSession
+    ) {
+      const requestSignature = JSON.stringify([
+        runtime,
+        profileId ?? "",
+        request.model,
+        request.reasoningLevel ?? "",
+        request.instructions,
+      ]);
+      const hot = this.#warmSealed.get(request.warmKey);
+      if (
+        hot &&
+        !hot.disposed &&
+        hot.requestSignature === requestSignature &&
+        hot.turns < WARM_SEALED_MAX_TURNS &&
+        (hot.driver.alive || !hot.warmed)
+      ) {
+        this.#touchWarmSealed(hot);
+        return this.#executeWarmSealedTurn(hot, request, profileId);
+      }
+    }
     const binary = await resolveBinary(runtime, settings.binaryPath);
     if (!binary)
       throw new Error(`${definition.name} is not installed. Install it, then check again in Settings → Agents.`);
@@ -768,6 +830,15 @@ export class AgentRuntimeService {
     const workspace = path.join(this.#root, "sealed", runtime);
     await mkdir(workspace, { recursive: true, mode: 0o700 });
     await mkdir(path.join(this.#root, "sessions"), { recursive: true, mode: 0o700 });
+    if (
+      request.warmKey &&
+      runtime === "claude-code-cli" &&
+      !request.tools?.length &&
+      !request.resume &&
+      !request.keepSession
+    ) {
+      return this.#runWarmSealed(request, binary.path, binary.realPath, profileId, settings, workspace);
+    }
     const folder = await privateFolder(path.join(this.#root, "sessions"), runtime);
     const revoke = new Set<() => void>();
     const controller = new AbortController();
@@ -883,6 +954,360 @@ export class AgentRuntimeService {
   }
 
   /**
+   * Pre-starts a sealed CLI process for `warmKey` (currently Claude Code) so the
+   * first Quick Ask turn skips CLI startup and handshake latency. No tokens are spent.
+   */
+  async warm(request: AgentWarmRequest): Promise<void> {
+    if (request.runtime !== "claude-code-cli") return;
+    if (request.signal?.aborted) return;
+    const profileId = this.#profileId(request.runtime, request.profileId);
+    const settings = this.settings.get(request.runtime);
+    if (!settings.enabled || !standaloneRuntime(request.runtime)) return;
+    const requestSignature = JSON.stringify([
+      request.runtime,
+      profileId ?? "",
+      request.model,
+      request.reasoningLevel ?? "",
+      request.instructions,
+    ]);
+    const hot = this.#warmSealed.get(request.warmKey);
+    if (
+      hot &&
+      !hot.disposed &&
+      hot.requestSignature === requestSignature &&
+      hot.turns < WARM_SEALED_MAX_TURNS &&
+      (hot.driver.alive || !hot.warmed)
+    ) {
+      this.#touchWarmSealed(hot);
+      await hot.ready.catch(() => {});
+      if (request.prime && !hot.primed && !hot.disposed && hot.driver.alive) {
+        await this.#primeWarmSealed(hot, profileId, request.signal).catch(() => {});
+      }
+      return;
+    }
+    const binary = await resolveBinary(request.runtime, settings.binaryPath);
+    if (!binary) return;
+    const probe = await this.#probe(request.runtime, binary, false, profileId);
+    if (probe?.requirementError || request.signal?.aborted) return;
+    const workspace = path.join(this.#root, "sealed", request.runtime);
+    await mkdir(workspace, { recursive: true, mode: 0o700 });
+    await mkdir(path.join(this.#root, "sessions"), { recursive: true, mode: 0o700 });
+    const entry = await this.#ensureWarmSealed(
+      request.warmKey,
+      binary.path,
+      binary.realPath,
+      profileId,
+      settings,
+      workspace,
+      request.model,
+      request.reasoningLevel,
+      request.instructions,
+    );
+    await entry.ready.catch(() => {});
+    if (request.prime && !entry.primed && !entry.disposed && entry.driver.alive && !request.signal?.aborted) {
+      await this.#primeWarmSealed(entry, profileId, request.signal).catch(() => {});
+    }
+  }
+
+  async #primeWarmSealed(
+    entry: WarmSealedEntry,
+    profileId: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (entry.primed || entry.disposed) return;
+    entry.primed = true;
+    const task = async () => {
+      if (entry.disposed || !entry.driver.alive || signal?.aborted) return;
+      const cacheKey = this.#key("claude-code-cli", profileId);
+      const noopSink: NativeTurnSink = {
+        limits: (limits) => this.#recordLimits(cacheKey, limits),
+        text: () => {},
+        textDone: () => {},
+        thinking: () => {},
+        thinkingDone: () => {},
+        toolCall: () => {},
+        toolStarted: () => {},
+        toolUpdate: () => {},
+        toolResult: () => {},
+        proposedPlan: () => {},
+        usage: () => {},
+        spent: () => {},
+        compaction: () => {},
+        nativeSession: () => {},
+        requestUserInput: async () => ({ answers: [], cancelled: true }),
+        requestApproval: async () => "deny",
+      };
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      try {
+        const outcome = await entry.driver.runTurn(
+          { text: "Reply with only: ok", images: [], readOnly: false },
+          noopSink,
+          controller.signal,
+        );
+        if (outcome.status === "failed") {
+          await this.#disposeWarmSealed(entry);
+        } else {
+          this.#touchWarmSealed(entry);
+        }
+      } finally {
+        signal?.removeEventListener("abort", abort);
+      }
+    };
+    const next = entry.queue.then(task, task);
+    entry.queue = next.then(() => {}, () => {});
+    await next;
+  }
+
+  async #ensureWarmSealed(
+    warmKey: string,
+    binaryPath: string,
+    binaryRealPath: string,
+    profileId: string | undefined,
+    settings: ReturnType<AgentRuntimeSettingsStore["get"]>,
+    workspace: string,
+    model: string,
+    reasoningLevel: string | undefined,
+    instructions: string,
+  ): Promise<WarmSealedEntry> {
+    const requestSignature = JSON.stringify([
+      "claude-code-cli",
+      profileId ?? "",
+      model,
+      reasoningLevel ?? "",
+      instructions,
+    ]);
+    const signature = JSON.stringify([
+      "claude-code-cli",
+      profileId ?? "",
+      binaryRealPath,
+      model,
+      reasoningLevel ?? "",
+      instructions,
+    ]);
+    const existing = this.#warmSealed.get(warmKey);
+    if (
+      existing &&
+      !existing.disposed &&
+      existing.signature === signature &&
+      existing.turns < WARM_SEALED_MAX_TURNS &&
+      (existing.driver.alive || !existing.warmed)
+    ) {
+      this.#touchWarmSealed(existing);
+      return existing;
+    }
+    if (existing) await this.#disposeWarmSealed(existing);
+
+    const folder = await privateFolder(path.join(this.#root, "sessions"), "claude-code-cli");
+    const revoke = new Set<() => void>();
+    const bridge = new ToolBridge([]);
+    const env = await this.#environment("claude-code-cli", binaryPath, profileId);
+    if (settings.identifyAsOhMyGame) Object.assign(env, CLAUDE_CLIENT_ENV);
+    const driver = new ClaudeCodeDriver({
+      binaryPath,
+      workspacePath: workspace,
+      env,
+      privateDirectory: folder.path,
+      processDirectory: path.join(this.#root, "processes"),
+      instructions,
+      bridge,
+      permissionMode: "default",
+      skillDirectories: [],
+      httpBridge: async (handlers) => {
+        const registered = this.#registerBridge(bridge, handlers);
+        revoke.add(registered.revoke);
+        return registered;
+      },
+      model,
+      ...(reasoningLevel ? { reasoningLevel } : {}),
+      sealed: { ephemeral: true },
+    });
+    const entry: WarmSealedEntry = {
+      key: warmKey,
+      requestSignature,
+      signature,
+      driver,
+      folder,
+      revoke,
+      ready: Promise.resolve(),
+      queue: Promise.resolve(),
+      turns: 0,
+      warmed: false,
+      primed: false,
+      disposed: false,
+    };
+    entry.ready = driver.warm().then(
+      () => {
+        entry.warmed = true;
+      },
+      async (cause) => {
+        await this.#disposeWarmSealed(entry);
+        throw cause;
+      },
+    );
+    this.#warmSealed.set(warmKey, entry);
+    this.#touchWarmSealed(entry);
+    return entry;
+  }
+
+  #touchWarmSealed(entry: WarmSealedEntry): void {
+    if (entry.idleTimer) clearTimeout(entry.idleTimer);
+    if (entry.disposed) return;
+    entry.idleTimer = setTimeout(() => {
+      void this.#disposeWarmSealed(entry);
+    }, WARM_SEALED_IDLE_MS);
+    entry.idleTimer.unref?.();
+  }
+
+  async #disposeWarmSealed(entry: WarmSealedEntry): Promise<void> {
+    if (entry.disposed) return;
+    entry.disposed = true;
+    if (entry.idleTimer) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    if (this.#warmSealed.get(entry.key) === entry) this.#warmSealed.delete(entry.key);
+    for (const stop of entry.revoke) stop();
+    entry.revoke.clear();
+    await Promise.resolve(entry.driver.dispose()).catch(() => {});
+    await entry.folder.remove().catch(() => {});
+  }
+
+  async #runWarmSealed(
+    request: AgentRunRequest,
+    binaryPath: string,
+    binaryRealPath: string,
+    profileId: string | undefined,
+    settings: ReturnType<AgentRuntimeSettingsStore["get"]>,
+    workspace: string,
+  ): Promise<AgentRunResult> {
+    const warmKey = request.warmKey!;
+    const entry = await this.#ensureWarmSealed(
+      warmKey,
+      binaryPath,
+      binaryRealPath,
+      profileId,
+      settings,
+      workspace,
+      request.model,
+      request.reasoningLevel,
+      request.instructions,
+    );
+    return this.#executeWarmSealedTurn(entry, request, profileId);
+  }
+
+  #executeWarmSealedTurn(
+    entry: WarmSealedEntry,
+    request: AgentRunRequest,
+    profileId: string | undefined,
+  ): Promise<AgentRunResult> {
+    const runTask = async (): Promise<AgentRunResult> => {
+      request.signal?.throwIfAborted();
+      const wasWarmed = entry.warmed && entry.driver.alive;
+      await entry.ready;
+      request.signal?.throwIfAborted();
+      if (entry.disposed || !entry.driver.alive) {
+        throw new Error("Warm sealed session exited before the turn started");
+      }
+      const controller = new AbortController();
+      let settled = false;
+      let turn: Promise<unknown> | undefined;
+      const abort = () => {
+        controller.abort();
+        if (!turn) return;
+        void (async () => {
+          await bounded(entry.driver.interrupt().catch(() => {}), RUN_STOP_MS);
+          if (!settled && !(await bounded(turn, RUN_STOP_MS))) {
+            await this.#disposeWarmSealed(entry);
+          }
+        })();
+      };
+      request.signal?.addEventListener("abort", abort, { once: true });
+      const blocks = new Map<string, string>();
+      let last: string | undefined;
+      let usage: NativeUsage | undefined;
+      const cacheKey = this.#key("claude-code-cli", profileId);
+      const update = (key: string, text: string) => {
+        blocks.set(key, text);
+        if (!text) return;
+        last = key;
+        request.onText?.(text);
+      };
+      const sink: NativeTurnSink = {
+        limits: (limits) => this.#recordLimits(cacheKey, limits),
+        text: (key, delta) => update(key, (blocks.get(key) ?? "") + delta),
+        textDone: (key, text) => {
+          if (text !== undefined && text !== blocks.get(key)) update(key, text);
+        },
+        thinking: () => {},
+        thinkingDone: () => {},
+        toolCall: () => {},
+        toolStarted: () => {},
+        toolUpdate: () => {},
+        toolResult: () => {},
+        proposedPlan: () => {},
+        usage: () => {},
+        spent: (spent) => {
+          usage = {
+            input: (usage?.input ?? 0) + spent.input,
+            output: (usage?.output ?? 0) + spent.output,
+            cacheRead: (usage?.cacheRead ?? 0) + spent.cacheRead,
+            cacheWrite: (usage?.cacheWrite ?? 0) + spent.cacheWrite,
+          };
+        },
+        compaction: () => {},
+        nativeSession: () => {},
+        requestUserInput: async () => ({ answers: [], cancelled: true }),
+        requestApproval: async () => "deny",
+      };
+      try {
+        const running = entry.driver.runTurn(
+          { text: request.prompt, images: request.images ?? [], readOnly: false },
+          sink,
+          controller.signal,
+        );
+        turn = running.catch(() => {});
+        const outcome = await running;
+        settled = true;
+        if (outcome.status === "failed") {
+          await this.#disposeWarmSealed(entry);
+          throw new Error(outcome.error);
+        }
+        if (outcome.status === "aborted") {
+          await this.#disposeWarmSealed(entry);
+          return {
+            text: last === undefined ? "" : blocks.get(last)!,
+            ...(usage ? { usage } : {}),
+            stopReason: "aborted",
+            reusedSession: wasWarmed,
+          };
+        }
+        entry.turns += 1;
+        this.#touchWarmSealed(entry);
+        if (entry.turns >= WARM_SEALED_MAX_TURNS) {
+          void this.#disposeWarmSealed(entry);
+        }
+        return {
+          text: last === undefined ? "" : blocks.get(last)!,
+          ...(usage ? { usage } : {}),
+          stopReason: "stop",
+          reusedSession: wasWarmed,
+        };
+      } catch (cause) {
+        await this.#disposeWarmSealed(entry);
+        throw cause;
+      } finally {
+        settled = true;
+        request.signal?.removeEventListener("abort", abort);
+      }
+    };
+    const next = entry.queue.then(runTask, runTask);
+    entry.queue = next.then(() => {}, () => {});
+    return next;
+  }
+
+  /**
    * Answers an MCP request that came in over HTTP with a session's token.
    * The token is compared in constant time and works only while a turn of
    * that conversation runs; outside one, every call is refused.
@@ -938,6 +1363,8 @@ export class AgentRuntimeService {
   /** Stops every CLI still running: sessions let go of theirs without waiting, sign-ins may still be open. */
   async close(): Promise<void> {
     this.#bridges.clear();
+    await Promise.all([...this.#warmSealed.values()].map((entry) => this.#disposeWarmSealed(entry)));
+    this.#warmSealed.clear();
     await stopAgentProcesses();
   }
 

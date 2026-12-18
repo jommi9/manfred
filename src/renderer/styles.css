@@ -7817,6 +7817,30 @@ summary.work-summary:hover {
   line-height: 1.45;
 }
 
+.agent-error-login {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.agent-error-login-ready {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-success);
+}
+
+.agent-error-login-command {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.agent-error-login-error {
+  color: var(--color-danger);
+}
+
 .connection-activity {
   width: fit-content;
   max-width: 100%;
