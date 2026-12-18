@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BackgroundRunning } from "../src/desktop/background-running.js";
+import { menuBarIconDataUrls, menuBarIconSize } from "../src/desktop/menu-bar-icon.js";
 
 let directory: string;
 let file: string;
@@ -104,4 +105,15 @@ it("serializes changes and destroys a tray that finishes starting after Quit", a
   expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
     enabled: false,
   });
+});
+
+it("carries the macOS menu bar icon as PNGs at its point size and twice it", () => {
+  for (const scale of [1, 2] as const) {
+    const png = Buffer.from(menuBarIconDataUrls[scale].replace("data:image/png;base64,", ""), "base64");
+    expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
+    expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual({
+      width: menuBarIconSize.width * scale,
+      height: menuBarIconSize.height * scale,
+    });
+  }
 });
