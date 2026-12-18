@@ -1156,6 +1156,14 @@ its icon also restores the window. The tray must be created successfully before
 close-to-background is enabled. On macOS, the Dock restores the window and
 **Quit OhMyGame** exits. With the option off, Windows retains close-to-quit and
 macOS retains its existing close-window behavior (the app stays in the Dock).
+
+macOS also has a menu bar item whether the option is on or off, because a Mac
+app keeps running after its last window closes either way. Clicking it opens a
+menu with **Open OhMyGame** and **Quit OhMyGame**. Its icon is a template image
+from `build/menu-bar-macos.svg`, which macOS tints for light and dark menu
+bars; `node scripts/build-mac-menu-bar-icon.mjs` renders it into
+`src/desktop/menu-bar-icon.ts`. If the item can't be created the app runs
+without it.
 Launching the app again restores the existing instance for that user-data
 profile instead of starting another daemon.
 
@@ -1205,8 +1213,9 @@ service restart.
 - While the window is in the background, a request also bounces the Dock icon
   once on macOS or flashes the taskbar button on Windows. The Dock badge
   counts waiting conversations and unread results received while the window
-  was in the background. Windows shows a dot on the taskbar and tray icons,
-  with counts in the overlay description and tray tooltip. The same visible
+  was in the background. The macOS menu bar item shows the same count beside
+  its icon, with the details in its tooltip. Windows shows a dot on the taskbar
+  and tray icons, with counts in the overlay description and tray tooltip. The same visible
   timeline that clears the in-app result clears the corresponding native
   unread result; focusing the app or switching conversations alone does not.
   Native unread results reset when notifications are turned off or the daemon

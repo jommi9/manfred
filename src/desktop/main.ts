@@ -27,6 +27,7 @@ import { desktopDiagnosticsArchive } from "./diagnostics-export.js";
 import { recordConsole, recordUncaughtErrors, rendererConsoleLines, runtimeStateLine, updateFailureLine } from "./console-log.js";
 import { createDesktopWindow, isValidPlaytestViewport, waitForRenderer } from "./window.js";
 import { applicationMenuTemplate, isApplicationMenuLabels, windowContextMenuTemplate } from "./application-menu.js";
+import { menuBarIconDataUrls, menuBarIconSize } from "./menu-bar-icon.js";
 import { openInBrowser } from "./open-in-browser.js";
 import { DesktopUpdatePreparationError, DesktopUpdater } from "./updater.js";
 import { DesktopUpdateCheckScheduler } from "./update-check-scheduler.js";
@@ -68,6 +69,7 @@ mainLog.line(`OhMyGame ${app.getVersion()} starting on ${process.platform} ${pro
 if (process.platform === "win32") app.setAppUserModelId("ai.ohmygame.desktop");
 let mainWindow: BrowserWindow | undefined;
 let backgroundRunning: BackgroundRunning | undefined;
+/** The Windows tray icon while background running is on; the macOS menu bar item for as long as the app runs. */
 let backgroundTray: Tray | undefined;
 /** The tray icon without a badge, restored once nothing waits or stays unread. */
 let trayIcon: Electron.NativeImage | undefined;
@@ -75,26 +77,37 @@ let menuLabels: Record<string, string> = {};
 
 function refreshTrayMenu(): void {
   if (!backgroundTray || backgroundTray.isDestroyed()) return;
-  backgroundTray.setContextMenu(Menu.buildFromTemplate([
-    { label: menuLabels.openApp ?? "Open OhMyGame", click: () => { void showMainWindow(); } },
-    { label: menuLabels.quit ?? "Exit", click: () => app.quit() },
-  ]));
+  const open = { label: menuLabels.openApp ?? "Open OhMyGame", click: () => { void showMainWindow(); } };
+  backgroundTray.setContextMenu(Menu.buildFromTemplate(process.platform === "darwin"
+    ? [open, { type: "separator" }, { label: menuLabels.quitMac ?? "Quit OhMyGame", click: () => app.quit() }]
+    : [open, { label: menuLabels.quit ?? "Exit", click: () => app.quit() }]));
+}
+
+/** A monochrome template image, so macOS draws it in the menu bar's own colour in light and dark mode. */
+function menuBarIcon(): Electron.NativeImage {
+  const icon = nativeImage.createEmpty();
+  for (const scaleFactor of [1, 2] as const) {
+    icon.addRepresentation({ scaleFactor, ...menuBarIconSize, dataURL: menuBarIconDataUrls[scaleFactor] });
+  }
+  icon.setTemplateImage(true);
+  return icon;
 }
 
 async function createBackgroundTray(): Promise<Tray> {
-  // The packaged executable carries the application's icon; no separate asset path is needed.
-  const icon = await app.getFileIcon(process.execPath, { size: "small" });
+  // On Windows the packaged executable carries the application's icon; no separate asset path is needed.
+  const icon = process.platform === "darwin" ? menuBarIcon() : await app.getFileIcon(process.execPath, { size: "small" });
   if (icon.isEmpty()) throw new Error("Could not load the background tray icon");
   trayIcon = icon;
   badgedTrayIcon = undefined;
   const tray = new Tray(icon);
   try {
     tray.setToolTip("OhMyGame");
-    tray.on("click", () => { void showMainWindow(); });
+    // A macOS menu bar item opens its menu on click; a Windows tray icon restores the window.
+    if (process.platform !== "darwin") tray.on("click", () => { void showMainWindow(); });
     backgroundTray = tray;
     refreshTrayMenu();
     // Notices may have arrived before the tray existed; carry their badge over.
-    if (process.platform === "win32") updateBadges();
+    updateBadges();
     return tray;
   } catch (cause) {
     tray.destroy();
@@ -267,6 +280,12 @@ function badgeDescription(): string {
 function updateBadges(): void {
   if (process.platform !== "win32") {
     app.setBadgeCount(badgeCount());
+    // A template image cannot carry a coloured dot, so the macOS menu bar item shows the count beside it.
+    if (backgroundTray && !backgroundTray.isDestroyed()) {
+      const count = badgeCount();
+      backgroundTray.setTitle(count ? String(count) : "");
+      backgroundTray.setToolTip(count ? `OhMyGame (${badgeDescription()})` : "OhMyGame");
+    }
     return;
   }
   // Windows taskbar buttons carry no count, and the overlay vanishes once the window hides to the tray.
@@ -931,6 +950,8 @@ try {
     );
     await backgroundRunning.initialize().catch((cause) => console.warn("Background running is unavailable", cause));
   }
+  // The Dock keeps a closed app running on macOS whatever the setting, so its menu bar item is always there.
+  if (process.platform === "darwin") await createBackgroundTray().catch((cause) => console.warn("The menu bar item is unavailable", cause));
   const systemProxySession = session.fromPartition("ohmygame-system-proxy", { cache: false });
   await systemProxySession.setProxy({ mode: "system" });
   const network = await prepareDesktopNetwork({

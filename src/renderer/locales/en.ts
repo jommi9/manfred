@@ -352,7 +352,7 @@ const en = {
       system: "System",
       backgroundRunning: "Keep running after closing the window",
       backgroundRunningWindowsHint: "Reopen or quit from the system tray. Connections pause while the computer sleeps.",
-      backgroundRunningMacHint: "Reopen from the Dock; use Quit OhMyGame to stop. Connections pause while the computer sleeps.",
+      backgroundRunningMacHint: "Reopen from the Dock or the menu bar; use Quit OhMyGame to stop. Connections pause while the computer sleeps.",
       keepAwake: "Keep the computer awake",
       keepAwakeHint: "While an agent is working, the computer does not go to sleep.",
       autoUpdate: "Automatic updates",
