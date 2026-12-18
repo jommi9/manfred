@@ -518,7 +518,7 @@ describe("plugin catalog browsing", () => {
       expect(card.textContent).toContain("Blocked");
       expect(store.at(-1)!.grants?.enabled).toBe(true);
       await renderCatalog("acme/owned");
-      expect(container.textContent).toContain("OhMyGame blocked version 1.0.0: steals keys");
+      expect(container.textContent).toContain("Manfred blocked version 1.0.0: steals keys");
     });
 
     it("sets where plugins download from in Plugin sources, asking for an address only for a proxy", async () => {
@@ -535,7 +535,7 @@ describe("plugin catalog browsing", () => {
       await act(async () => trigger().click());
       // Each choice says what it does.
       expect([...document.querySelectorAll('[role="option"]')].map((item) => item.textContent)).toEqual([
-        "AutomaticPicked by region, then the other if it fails", "GitHubStraight from GitHub", "OhMyGame mirrorFaster in mainland China", "Through a proxyThrough your GitHub proxy"]);
+        "AutomaticPicked by region, then the other if it fails", "GitHubStraight from GitHub", "Manfred mirrorFaster in mainland China", "Through a proxyThrough your GitHub proxy"]);
       await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.startsWith("Through a proxy"))!.click());
       const address = dialog().querySelector<HTMLInputElement>('input[placeholder="https://proxy.example.com/"]')!;
       await act(async () => {
