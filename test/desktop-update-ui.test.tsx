@@ -95,13 +95,9 @@ it("shows bundled notes in browser settings without an update bridge", async () 
   expect(container.querySelector(".settings-changelog-content")?.textContent?.trim()).toBeTruthy();
   expect(container.querySelector('.ui-collapsible-trigger[aria-expanded="true"] .ui-collapsible-title')?.textContent).toBe(`v${__APP_VERSION__}`);
   expect(container.textContent).not.toContain("Not checked yet");
-  const links = container.querySelectorAll<HTMLAnchorElement>('[aria-label="Project links"] a');
-  expect([...links].map((link) => link.href)).toEqual([
-    "https://github.com/WhiteTowerAI/ohmygame",
-    "https://ohmygame.ai/",
-    "https://github.com/WhiteTowerAI/ohmygame/issues",
-  ]);
-  expect([...links].every((link) => link.target === "_blank" && link.rel.includes("noreferrer"))).toBe(true);
+  // Manfred links to nothing of OhMyGame's: no project links, and no release pages.
+  expect(container.querySelector('[aria-label="Project links"]')).toBeNull();
+  expect(container.innerHTML).not.toMatch(/ohmygame\.ai|WhiteTowerAI/);
   // Solar's CC BY 4.0 licence requires a visible credit.
   expect(container.textContent).toContain("Solar Icons by 480 Design");
   expect(container.textContent).toContain("CC BY 4.0");

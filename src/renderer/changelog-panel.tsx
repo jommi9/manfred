@@ -1,12 +1,11 @@
-import type { ChangelogEntry } from "../shared/changelog.js";
+import { withoutPullRequestLinks, type ChangelogEntry } from "../shared/changelog.js";
 import type { DesktopUpdateState } from "../shared/desktop-update.js";
 import { MarkdownContent } from "./markdown-content.js";
 import { t } from "./i18n.js";
 import { SettingsGroup } from "./settings-parts.js";
 import { Collapsible } from "./ui/index.js";
 
-const RELEASES_URL = "https://github.com/WhiteTowerAI/ohmygame/releases";
-/** Older releases are on GitHub. */
+/** The newest releases; the rest are left out. */
 const SHOWN_RELEASES = 6;
 
 export function ChangelogPanel({
@@ -38,12 +37,7 @@ export function ChangelogPanel({
   const shown = entries.slice(0, SHOWN_RELEASES);
   if (!shown.some((entry) => entry.version === open)) shown.push(entries.find((entry) => entry.version === open)!);
   return (
-    <SettingsGroup
-      title={t("settings.about.changelog")}
-      actions={entries.length > shown.length ? (
-        <a className="ui-button ui-button-ghost ui-button-sm" href={RELEASES_URL} target="_blank" rel="noreferrer">{t("settings.about.allReleases")}</a>
-      ) : undefined}
-    >
+    <SettingsGroup title={t("settings.about.changelog")}>
       {shown.map((entry) => (
           <Collapsible
             key={`${entry.version}:${open}`}
@@ -52,13 +46,10 @@ export function ChangelogPanel({
             defaultOpen={entry.version === open}
           >
             {entry.notes ? (
-              <MarkdownContent className="settings-changelog settings-changelog-content" text={entry.notes} />
+              <MarkdownContent className="settings-changelog settings-changelog-content" text={withoutPullRequestLinks(entry.notes)} />
             ) : (
               <p className="settings-changelog settings-changelog-empty">
-                {t("settings.about.notesUnavailable")}{" "}
-                <a href={`${RELEASES_URL}/tag/v${encodeURIComponent(entry.version)}`} target="_blank" rel="noreferrer">
-                  {t("settings.about.viewRelease")}
-                </a>
+                {t("settings.about.notesUnavailable")}
               </p>
             )}
           </Collapsible>

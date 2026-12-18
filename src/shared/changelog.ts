@@ -22,6 +22,19 @@ const pullRequestLink =
 const pullRequestAuthor =
   /^\s+by @[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?![A-Za-z0-9_-])/;
 
+const pullRequestCredit = `${pullRequestLink.source}(?:\\s+by @[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))?`;
+const pullRequestCredits = new RegExp(
+  `\\s*\\((?:${pullRequestCredit})(?:,\\s*${pullRequestCredit})*\\)`,
+  "g",
+);
+
+/** Manfred shows upstream's notes without their links to OhMyGame's pull requests. */
+export function withoutPullRequestLinks(notes: string): string {
+  return notes
+    .replace(pullRequestCredits, "")
+    .replace(new RegExp(pullRequestCredit, "g"), "");
+}
+
 export function parseChangelog(markdown: string): ChangelogEntry[] {
   const sections = new Map<
     string,

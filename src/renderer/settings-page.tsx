@@ -1,6 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Cloud, ExternalLink, Globe2, MessageCircle } from "./icons.js";
-import githubMark from "@lobehub/icons-static-svg/icons/github.svg";
+import { Cloud, ExternalLink } from "./icons.js";
 import { useAuth } from "./auth.js";
 import { ModelsSettings, type ModelsView } from "./models-settings.js";
 import { AgentsSettings } from "./agents-settings.js";
@@ -29,13 +28,11 @@ import { readGeneralPreferences, setGeneralPreference, type GeneralPreferences }
 import { Badge, Button, Disclosure, Progress, SegmentedControl, Select, Spinner, Switch, Tooltip } from "./ui/index.js";
 import { SettingsGroup, SettingsNote, SettingsRow } from "./settings-parts.js";
 import { FileHistoryAutoClear } from "./project-file-history.js";
-import { ExternalLinkFallback, useExternalLink } from "./external-link.js";
 import { AccountUsage } from "./usage-stats.js";
 import "./settings.css";
 import type { LowMemoryModeState } from "../shared/low-memory.js";
 import { readUsageDataEnabled, setUsageDataEnabled } from "./analytics.js";
 
-const BILLING_DASHBOARD_URL = "https://account.ohmygame.ai/account/billing";
 const LANGUAGE_OPTIONS: readonly { value: LanguagePreference; label: string }[] = [
   { value: "system", label: t("settings.appearance.system") },
   // Language names stay in their own language so people can find theirs.
@@ -58,9 +55,7 @@ export function SettingsPage({ section, agent, onSectionChange, onNavigate, onOp
     onSectionChange(next);
   }
 
-  // Billing is hidden from the list but still answers its link.
-  const current = NAV.flatMap((group) => group.items).find((item) => item.section === section)
-    ?? (section === "billing" ? { label: t("settings.nav.billing") } : undefined);
+  const current = NAV.flatMap((group) => group.items).find((item) => item.section === section);
   // An agent's own page draws its own head.
   const inDetail = section === "agents" && Boolean(agent);
   return (
@@ -97,7 +92,6 @@ export function SettingsPage({ section, agent, onSectionChange, onNavigate, onOp
           {section === "general" ? <GeneralSettings /> : null}
           {section === "appearance" ? <AppearanceSettings /> : null}
           {section === "account" ? <AccountSettings /> : null}
-          {section === "billing" ? <BillingSettings /> : null}
           {section === "notifications" ? <NotificationSettings /> : null}
           {section === "providers" ? <ModelsSettings view={modelsView} onViewChange={setModelsView} onOpenAgents={() => chooseSection("agents")} /> : null}
           {section === "agents" ? <AgentsSettings agent={agent} onOpen={(id) => onSectionChange("agents", id)} onBack={() => onSectionChange("agents")} onOpenSection={chooseSection} /> : null}
@@ -454,7 +448,7 @@ function AppearanceSettings() {
   );
 }
 
-// ---------- account and billing ----------
+// ---------- account ----------
 
 // Who is signed in, then the agent's token use, which is this machine's and
 // shows either way.
@@ -498,25 +492,8 @@ function AccountIdentity() {
   );
 }
 
-function BillingSettings() {
-  const link = useExternalLink();
-  return (
-    <SettingsGroup>
-      <SettingsRow title={t("settings.billing.title")} description={t("settings.billing.description")}>
-        <Button icon={<ExternalLink size="sm" />} onClick={() => void link.open(BILLING_DASHBOARD_URL)}>{t("settings.billing.open")}</Button>
-      </SettingsRow>
-      <ExternalLinkFallback url={link.failedUrl} />
-    </SettingsGroup>
-  );
-}
 
 // ---------- about ----------
-
-const PROJECT_LINKS = [
-  { href: "https://github.com/WhiteTowerAI/ohmygame", title: () => "GitHub", icon: <span className="settings-about-github" aria-hidden="true" style={{ maskImage: `url("${githubMark}")` }} /> },
-  { href: "https://ohmygame.ai", title: () => t("settings.about.website"), icon: <Globe2 size="md" aria-hidden="true" /> },
-  { href: "https://github.com/WhiteTowerAI/ohmygame/issues", title: () => t("settings.about.reportIssue"), icon: <MessageCircle size="md" aria-hidden="true" /> },
-];
 
 /** Artwork the app ships under a licence; Solar's CC BY 4.0 requires this credit. */
 const CREDITS = [
@@ -555,15 +532,6 @@ function AboutSettings({ onOpenNetwork, onOpenOnboarding }: { onOpenNetwork: () 
             <strong>{APP_NAME}</strong>
             <span className="settings-mono">v{version}</span>
           </div>
-          <nav className="settings-about-links" aria-label={t("settings.about.projectLinks")}>
-            {PROJECT_LINKS.map((link) => (
-              // The card clips what overflows it, so the tooltip floats above the page.
-              <Tooltip key={link.href} content={link.title()} placement="bottom">
-                <a className="ui-icon-button ui-icon-button-md" href={link.href} target="_blank" rel="noreferrer"
-                  aria-label={link.title()}>{link.icon}</a>
-              </Tooltip>
-            ))}
-          </nav>
           {updates ? <UpdateControl status={status} onRetry={retry} /> : null}
         </div>
         {status?.type === "error" ? (

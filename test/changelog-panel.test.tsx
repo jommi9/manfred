@@ -37,7 +37,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows the installed release offline with safe external links", async () => {
+it("shows the installed release offline without links to OhMyGame", async () => {
   await act(async () =>
     root.render(<ChangelogPanel currentVersion={installed} />),
   );
@@ -45,11 +45,9 @@ it("shows the installed release offline with safe external links", async () => {
   expect(release(installed)?.getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).not.toContain("All releases");
   expect(container.querySelector("time")?.dateTime).toBe("2026-10-12");
-  const link = container.querySelector<HTMLAnchorElement>(
-    'a[href$="/pull/205"]',
-  )!;
-  expect(link.target).toBe("_blank");
-  expect(link.rel).toContain("noreferrer");
+  // Upstream's pull request links are left out; the note itself stays.
+  expect(container.querySelector("a")).toBeNull();
+  expect(container.textContent).not.toContain("#205");
 });
 
 it("opens new update notes first and keeps the installed release one click away", async () => {
@@ -77,9 +75,7 @@ it("handles missing notes and opens the installed version when an update disappe
     ),
   );
   expect(container.textContent).toContain("Release notes are unavailable");
-  expect(
-    container.querySelector('a[href$="/tag/v0.0.0-beta.4.7"]'),
-  ).not.toBeNull();
+  expect(container.querySelector("a")).toBeNull();
   await act(async () =>
     root.render(<ChangelogPanel currentVersion={installed} />),
   );
@@ -87,7 +83,7 @@ it("handles missing notes and opens the installed version when an update disappe
   expect(release(update.version)).toBeUndefined();
 });
 
-it("links to every release once there are more than it lists", async () => {
+it("lists only the newest releases, with no link to the rest", async () => {
   vi.stubGlobal("__APP_CHANGELOG__", Array.from({ length: 8 }, (_, index) => ({
     version: `0.0.0-beta.4.${8 - index}`,
     date: "2026-10-12",
@@ -98,7 +94,7 @@ it("links to every release once there are more than it lists", async () => {
   );
   expect(container.querySelectorAll(".ui-collapsible")).toHaveLength(7);
   expect(release("0.0.0-beta.4.1")?.getAttribute("aria-expanded")).toBe("true");
-  expect(container.textContent).toContain("All releases");
+  expect(container.querySelector("a")).toBeNull();
 });
 
 it("labels an unknown installed version without showing another version's notes", async () => {

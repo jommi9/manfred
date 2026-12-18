@@ -333,13 +333,6 @@ const en = {
       ai: "AI",
       connections: "Connections",
       accountGroup: "Account",
-      billing: "Billing",
-    },
-    billing: {
-      title: "Billing",
-      description:
-        "Manage your OhMyGame Cloud plan, usage, and payment details on the web.",
-      open: "Open billing dashboard",
     },
     appearance: {
       theme: "Theme",
@@ -394,13 +387,8 @@ const en = {
       restart: "Restart to update",
       networkSettings: "Network settings",
       check: "Check for updates",
-      projectLinks: "Project links",
-      website: "Website",
-      reportIssue: "Report an issue",
       changelog: "Changelog",
-      allReleases: "All releases",
       notesUnavailable: "Release notes are unavailable for this version.",
-      viewRelease: "View this release on GitHub",
       gettingStarted: "Getting started",
       acknowledgements: "Acknowledgements",
       solarIcons: "Solar Icons by 480 Design",

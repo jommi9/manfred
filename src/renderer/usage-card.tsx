@@ -879,14 +879,9 @@ function Footer({
             <tspan fontWeight="650" fill={colors.secondary}>
               Manfred
             </tspan>
-            {" · ohmygame.ai"}
           </text>
         </>
-      ) : (
-        <text x={x} y={y} fontSize="17" fill={colors.faint}>
-          ohmygame.ai
-        </text>
-      )}
+      ) : null}
       <text
         x={right - 136}
         y={y}

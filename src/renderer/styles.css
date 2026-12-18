@@ -1222,26 +1222,6 @@ select.settings-search-input {
 }
 
 /* GitHub, the website and feedback, as icons on the app's card. */
-.settings-about-links {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.settings-about-links a {
-  color: var(--color-text-secondary);
-  text-decoration: none;
-}
-
-.settings-about-github {
-  display: block;
-  width: 16px;
-  height: 16px;
-  background: currentColor;
-  mask-position: center;
-  mask-repeat: no-repeat;
-  mask-size: contain;
-}
-
 .settings-changelog-empty a {
   color: var(--text-secondary);
   text-underline-offset: 3px;

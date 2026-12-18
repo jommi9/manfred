@@ -204,7 +204,7 @@ export function pluginReadme(options: Pick<PluginTemplateOptions, "publisher" | 
 
 ${options.description}
 
-An [Manfred](https://github.com/WhiteTowerAI/ohmygame) plugin, \`${id}\`.
+A Manfred plugin, \`${id}\`.
 
 ## Develop
 
