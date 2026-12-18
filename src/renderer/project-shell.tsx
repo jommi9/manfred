@@ -340,11 +340,18 @@ export function ProjectShell({
     }
     return entry;
   };
-  const [floatingInputNode] = useState(() => {
-    const node = document.createElement("div");
-    node.className = "chat-input";
+  // Each chat pane's composer and waiting cards render into its own node, made
+  // once and kept, which moves between the pane and the floating bar.
+  const chatInputNodes = useRef(new Map<string, HTMLDivElement>()).current;
+  const getChatInputNode = (key: string): HTMLDivElement => {
+    let node = chatInputNodes.get(key);
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "chat-input";
+      chatInputNodes.set(key, node);
+    }
     return node;
-  });
+  };
   // A plugin page gets its nodes once its panel is first placed, and keeps
   // them, so moving or closing the panel never reloads the page.
   const pluginNodes = useRef(new Map<PanelId, PanelNodes>()).current;
@@ -1957,7 +1964,8 @@ export function ProjectShell({
         running={currentConversationBusy}
         attention={Boolean(approval || questionnaire)}
         onExpand={() => revealPanel("chat")}
-        input={floatingInputNode}
+        // The pane shown without a conversation is keyed "chat"; conversation ids never are.
+        input={getChatInputNode(conversation?.id ?? "chat")}
       /> : undefined}
       empty={project ? <Empty title={t("panels.empty")} action={<Button onClick={() => changeLayout(presetLayout("default", offered, homes, onRequest))}>{t("panels.reset")}</Button>} />
         // While the project loads, its loading state shows only if it takes a moment.
@@ -1978,7 +1986,8 @@ export function ProjectShell({
           nodes={getChatNodes(id)}
           visible={isTabVisible}
           focused={isFocused}
-          floatingInputNode={!chatShown && isFocused ? floatingInputNode : undefined}
+          inputNode={getChatInputNode(id)}
+          floating={!chatShown && isFocused}
           connection={state.connection}
           runtimeReady={runtime.status === "ready"}
           conversations={conversations}
@@ -2037,6 +2046,8 @@ export function ProjectShell({
         nodes={nodes.chat}
         visible={chatShown}
         focused
+        inputNode={getChatInputNode("chat")}
+        floating={!chatShown}
         connection={state.connection}
         runtimeReady={runtime.status === "ready"}
         conversations={conversations}

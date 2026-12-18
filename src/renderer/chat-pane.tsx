@@ -82,8 +82,14 @@ export interface ChatPaneProps {
   visible: boolean;
   /** Whether this pane is the currently focused conversation tab. */
   focused: boolean;
-  /** When all chat tabs are closed, the focused pane portals its composer/cards into FloatingChat. */
-  floatingInputNode?: HTMLDivElement;
+  /**
+   * The node the cards that wait on an answer and the composer render into. It
+   * moves between this pane and the floating bar, so neither a half-answered
+   * question nor a draft is lost on the way.
+   */
+  inputNode: HTMLDivElement;
+  /** When all chat tabs are closed, the focused pane's input node sits in the floating bar. */
+  floating?: boolean;
   connection: ConnectionStatus;
   runtimeReady: boolean;
   conversations: ConversationSummary[];
@@ -164,7 +170,8 @@ export function ChatPane({
   nodes,
   visible,
   focused,
-  floatingInputNode,
+  inputNode,
+  floating = false,
   connection,
   runtimeReady,
   conversations,
@@ -226,18 +233,10 @@ export function ChatPane({
 
   const timeline = useRef<HTMLDivElement>(null);
   const followTimeline = useRef(true);
-  const [inputNode] = useState(() => {
-    const node = document.createElement("div");
-    node.className = "chat-input";
-    return node;
-  });
-
-  const targetInputHost = floatingInputNode ?? inputNode;
+  // The floating bar places the node while floating and parks it as it closes.
   useLayoutEffect(() => {
-    if (!floatingInputNode && visible && timeline.current) {
-      place(timeline.current, inputNode);
-    }
-  }, [floatingInputNode, visible, inputNode, conversation?.id]);
+    if (!floating && visible && timeline.current) place(timeline.current, inputNode);
+  }, [floating, visible, inputNode, conversation?.id]);
 
   useEffect(() => {
     const element = timeline.current;
@@ -667,7 +666,7 @@ export function ChatPane({
       onTurnOnPlugin={onTurnOnPlugin}
       onPluginCommand={(command) => void onPluginCommand(command)}
     /> : null}
-  </>, targetInputHost);
+  </>, inputNode);
 
   return (
     <>
