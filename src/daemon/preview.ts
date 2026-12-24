@@ -64,6 +64,8 @@ interface PreviewOptions {
    */
   /** A note the person left in a page of the game; see `PreviewProxy`'s `onNote`. */
   onNote?: (project: ProjectState, client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
+  /** The picture `requestCover` asked a preview page for, as JPEG. */
+  onCover?: (project: ProjectState, picture: Buffer) => void;
   /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
   onQuickAsk?: (project: ProjectState, client: string, report: QuickAskReport, signal: AbortSignal, onText?: (text: string) => void) => Promise<QuickAskReply>;
   /** Pre-warms Quick Ask when the F2 card opens. */
@@ -220,6 +222,14 @@ export class PreviewManager {
     const proxy = this.#proxies.get(project.id);
     if (!proxy || project.preview.status !== "ready") return false;
     proxy.setSketching(client, state);
+    return true;
+  }
+
+  /** Asks one preview page for the project's automatic cover; false when no preview is running. */
+  requestCover(project: ProjectState, client: string): boolean {
+    const proxy = this.#proxies.get(project.id);
+    if (!proxy || project.preview.status !== "ready") return false;
+    proxy.requestCover(client);
     return true;
   }
 
@@ -706,6 +716,10 @@ export class PreviewManager {
           onNote: (client, note, asked) => {
             if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)
               this.options.onNote?.(project, client, note, asked);
+          },
+          onCover: (_client, picture) => {
+            if (proxyHandle && this.#proxies.get(project.id) === proxyHandle)
+              this.options.onCover?.(project, picture);
           },
           onQuickAsk: this.options.onQuickAsk
             ? (client, report, signal, onText) => this.options.onQuickAsk!(project, client, report, signal, onText)

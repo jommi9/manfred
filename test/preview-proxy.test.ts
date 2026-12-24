@@ -188,6 +188,34 @@ describe("preview content isolation", () => {
     expect(script).toContain("if (typeof state.pick === 'boolean') setPicking(state.pick);");
     expect(script).toContain("label.replace(/\\s+/g, ' ')");
   });
+  it("takes a cover only from the page it asked, once", async () => {
+    const server = createServer((_incoming, outgoing) => outgoing.writeHead(200, { "content-type": "text/html" }).end("<head></head>"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const covered = vi.fn();
+    const proxy = await createPreviewProxy(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, () => {}, { onCover: covered });
+    cleanups.push(() => proxy.close());
+    const open = async (page: string) => new URL((await (await fetch(`${proxy.url}${page}`)).text()).match(/src="([^"]+bridge[^"]+)"/)![1], proxy.url).href;
+    const bridge = await open("/?__ohmygame_client=editor");
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const send = (body: Buffer, url = bridge, origin = proxy.url) => fetch(`${url}&cover=1`, { method: "POST", headers: { origin }, body: new Uint8Array(body) });
+    await send(jpeg);
+    expect(covered).not.toHaveBeenCalled();
+    // Asked before the page listens: it hears of it when it connects.
+    proxy.requestCover("editor");
+    const events = (await fetch(`${bridge}&events=1`)).body!.getReader();
+    expect(new TextDecoder().decode((await events.read()).value)).toContain('"cover":true');
+    expect((await send(jpeg, bridge, "http://example.com")).status).toBe(403);
+    expect((await send(Buffer.from("not a picture"))).status).toBe(400);
+    await send(jpeg, await open("/?__ohmygame_client=other"));
+    expect(covered).not.toHaveBeenCalled();
+    expect((await send(jpeg)).status).toBe(204);
+    await send(jpeg);
+    expect(covered).toHaveBeenCalledTimes(1);
+    expect(covered).toHaveBeenCalledWith("editor", jpeg);
+    proxy.requestCover("editor");
+    expect(new TextDecoder().decode((await events.read()).value)).toContain('"cover":true');
+  });
   it("keeps the notes a page leaves and gives the editor only the ones it asked for", async () => {
     const server = createServer((_incoming, outgoing) => outgoing.writeHead(200, { "content-type": "text/html" }).end("<head></head>"));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

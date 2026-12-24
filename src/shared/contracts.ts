@@ -1686,6 +1686,8 @@ export interface RuntimeEventData {
   "conversation.model.changed": { item: Extract<ThreadItem, { type: "modelChange" }> };
   "project.renamed": { project: ProjectState };
   "project.updated": { project: ProjectState };
+  /** The project has a new automatic cover, which doesn't count as an edit. */
+  "project.cover.changed": Record<string, never>;
   /** What the project's plugins offer may have changed: read their panels and commands again. */
   "project.plugins.changed": Record<string, never>;
   /** A plugin command the app runs needs the person to open an https link, such as a sign-in page. */
@@ -1764,6 +1766,7 @@ export const RUNTIME_EVENT_TYPES = [
   "conversation.settings.changed",
   "project.renamed",
   "project.updated",
+  "project.cover.changed",
   "project.plugins.changed",
   "plugin.command.progress",
   "plugin.notice",

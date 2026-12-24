@@ -146,6 +146,7 @@ import type { ProjectPluginCommand } from "../shared/plugins.js";
 import type { CodingView } from "./coding-workspace.js";
 import { ProjectRail, type RailConversations } from "./app-sidebar.js";
 import { refreshSidebarProject } from "./sidebar-projects.js";
+import { projectCoverChanged } from "./use-project-image-preview.js";
 import { desktopSave } from "./desktop-save.js";
 import { ProjectFrame, ProjectTop, publishAction } from "./project-frame.js";
 import { Button, Dialog, DropdownMenu, Empty, IconButton, Loading, useToast, type Command, type MenuEntry } from "./ui/index.js";
@@ -733,6 +734,7 @@ export function ProjectShell({
           }
         }
         if (event.type === "playtest-notes.changed") setNotesRevision((revision) => revision + 1);
+        if (event.type === "project.cover.changed") projectCoverChanged(projectId);
         if (event.type === "agent-panels.changed") setAgentPanelsRevision((revision) => revision + 1);
         if (event.type === "preview.panelMessage") {
           setAgentPanelMessage((prev) => ({ panelId: event.data.panelId, payload: event.data.payload, seq: (prev?.seq ?? 0) + 1 }));

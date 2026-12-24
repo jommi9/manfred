@@ -2214,6 +2214,10 @@ export async function setPreviewPicking(projectId: string, client: string, activ
 export async function setPreviewSketching(projectId: string, client: string, state: PreviewSketchState): Promise<void> {
   await request(`/projects/${projectId}/preview/sketching`, { method: "PUT", body: JSON.stringify({ client, state }) });
 }
+/** Asks one preview page for the project's automatic cover, which the daemon saves when it comes. */
+export async function requestPreviewCover(projectId: string, client: string): Promise<void> {
+  await request(`/projects/${projectId}/preview/cover`, { method: "PUT", body: JSON.stringify({ client }) });
+}
 /** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page. */
 export async function setPreviewQuickAsk(projectId: string, client: string, open: boolean): Promise<void> {
   await request(`/projects/${projectId}/preview/quick-ask`, { method: "PUT", body: JSON.stringify({ client, open }) });

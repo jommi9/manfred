@@ -31,6 +31,8 @@ import {
 } from "../shared/preview-diagnostics.js";
 
 const BRIDGE_PATH = "/__ohmygame_preview_bridge__.js";
+/** A cover is one of the small pictures the page keeps for rewinding, as JPEG. */
+const MAX_COVER_BYTES = 2 * 1024 * 1024;
 /** A sketch is one picture, so its report may be far larger than any other. */
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 
@@ -42,6 +44,8 @@ export interface PreviewProxy {
   setPicking(client: string, active: boolean): void;
   /** Freezes a page's game for drawing on, attaches what is drawn, or puts the drawing away. */
   setSketching(client: string, state: PreviewSketchState): void;
+  /** Asks a page for a picture of its game once it shows something, for the project's automatic cover. */
+  requestCover(client: string): void;
   /** Opens or closes the fast in-game Quick Ask (F2) overlay on one preview page. */
   setQuickAsk(client: string, open: boolean): void;
   /** Sends a live message from an agent-built panel to one preview page's game. */
@@ -79,6 +83,8 @@ export async function createPreviewProxy(
      * it may go to the next message; undefined when they put it away empty.
      */
     onNote?: (client: string, note: PlaytestNoteReport | undefined, asked: boolean) => void;
+    /** The picture `requestCover` asked a page for, as JPEG. */
+    onCover?: (client: string, picture: Buffer) => void;
     /** Answers a fast in-game Quick Ask (F2) from one of the person's preview pages. */
     onQuickAsk?: (client: string, report: QuickAskReport, signal: AbortSignal, onText?: (text: string) => void) => Promise<QuickAskReply>;
     onQuickAskWarm?: (client: string, signal: AbortSignal) => Promise<void>;
@@ -111,6 +117,8 @@ export async function createPreviewProxy(
   const picking = new Set<string>();
   /** Clients whose page is sketching, and whether the editor asked it to finish. */
   const sketching = new Map<string, "drawing" | "finish">();
+  /** Clients whose page was asked for a cover and hasn't sent one. */
+  const covering = new Set<string>();
   let tuning: Record<string, GameTuningScalar> = {};
   let inputMap: GamepadKeyMap | null = null;
   /** Documents whose game listens for tuned values. */
@@ -219,7 +227,7 @@ export async function createPreviewProxy(
             connection: "keep-alive",
           });
           outgoing.write(
-            `data: ${JSON.stringify({ reload: reloadRevision, pick: picking.has(context.client), sketch: sketching.get(context.client) ?? "off", ...(context.playtest ? {} : { tuning, inputMap }) })}\n\n`,
+            `data: ${JSON.stringify({ reload: reloadRevision, pick: picking.has(context.client), sketch: sketching.get(context.client) ?? "off", ...(context.playtest ? {} : { tuning, inputMap, cover: covering.has(context.client) }) })}\n\n`,
           );
           reloadStreams.set(document, outgoing);
           outgoing.once("close", () => {
@@ -238,6 +246,18 @@ export async function createPreviewProxy(
           }
           const bridgeParams = new URL(incoming.url, target).searchParams;
           const document = Number(bridgeParams.get("document"));
+          if (bridgeParams.get("cover") === "1") {
+            void receiveCover(incoming)
+              .then((picture) => {
+                const context = documents.get(document);
+                // Only a cover the editor asked for, like a pick.
+                if (!closed && context && !context.playtest && clients.get(context.client) === document && covering.delete(context.client))
+                  options.onCover?.(context.client, picture);
+                outgoing.writeHead(204).end();
+              })
+              .catch(() => outgoing.writeHead(400).end());
+            return;
+          }
           if (bridgeParams.get("ask") === "1") {
             const context = documents.get(document);
             if (closed || !context || clients.get(context.client) !== document || context.playtest) {
@@ -644,6 +664,14 @@ export async function createPreviewProxy(
       const stream = document === undefined ? undefined : reloadStreams.get(document);
       stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, sketch: state })}\n\n`);
     },
+    requestCover: (client) => {
+      const document = clients.get(client);
+      if (document !== undefined && documents.get(document)?.playtest) return;
+      // A page that isn't listening yet hears of it when it connects.
+      covering.add(client);
+      const stream = document === undefined ? undefined : reloadStreams.get(document);
+      stream?.write(`data: ${JSON.stringify({ reload: reloadRevision, cover: true })}\n\n`);
+    },
     setQuickAsk: (client, open) => {
       const document = clients.get(client);
       const stream = document === undefined || documents.get(document)?.playtest ? undefined : reloadStreams.get(document);
@@ -773,6 +801,19 @@ async function receiveQuickAskMessage(incoming: IncomingMessage): Promise<QuickA
   const report = quickAskReport(parsed);
   if (!report) throw new QuickAskError("Enter a question for Quick Ask.", 400);
   return report;
+}
+
+async function receiveCover(incoming: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of incoming) {
+    size += chunk.length;
+    if (size > MAX_COVER_BYTES) throw new Error("Preview cover is too large");
+    chunks.push(Buffer.from(chunk));
+  }
+  const picture = Buffer.concat(chunks);
+  if (picture[0] !== 0xff || picture[1] !== 0xd8) throw new Error("Invalid preview cover");
+  return picture;
 }
 
 type BridgeMessage = {
@@ -1027,18 +1068,28 @@ const nativeFrame = window.requestAnimationFrame.bind(window);
 const nativeCancelFrame = window.cancelAnimationFrame.bind(window);
 let frozen = false;
 const heldFrames = new Map();
+// A game can draw in several loops, and its picture is whole only after the last of a frame's callbacks.
+const askedFrames = new Set();
+let frameTime, frameLast;
 window.requestAnimationFrame = function (callback) {
   const id = nativeFrame((time) => {
+    if (time !== frameTime) {
+      frameTime = time;
+      frameLast = Math.max(...askedFrames);
+    }
+    askedFrames.delete(id);
     if (frozen) heldFrames.set(id, callback);
     else {
       callback(time);
-      recordRewind();
+      if (id === frameLast) recordRewind();
     }
   });
+  askedFrames.add(id);
   return id;
 };
 window.cancelAnimationFrame = function (id) {
   heldFrames.delete(id);
+  askedFrames.delete(id);
   nativeCancelFrame(id);
 };
 const SKETCH_COLOR = '#ff2d55';
@@ -1104,6 +1155,44 @@ const recordRewind = () => {
     if (state !== undefined) entry.state = state;
   }
   rewindFrames.push(entry);
+};
+// The project's automatic cover, where no desktop window can take it: the newest of those frames,
+// once the game shows something and has had a moment to load and fade in. A game that starts on a
+// page of HTML has no such frame until the person plays, so this waits as long as the page is open.
+const COVER_SETTLE = 4;
+let coverTimer;
+const showsSomething = (picture) => {
+  const small = document.createElement('canvas');
+  small.width = 16;
+  small.height = 9;
+  const context = small.getContext('2d');
+  context.drawImage(picture, 0, 0, 16, 9);
+  const { data } = context.getImageData(0, 0, 16, 9);
+  for (let channel = 0; channel < 3; channel += 1) {
+    let low = 255, high = 0;
+    for (let index = channel; index < data.length; index += 4) {
+      low = Math.min(low, data[index]);
+      high = Math.max(high, data[index]);
+    }
+    if (high - low >= 24) return true;
+  }
+  return false;
+};
+const sendCover = () => {
+  clearInterval(coverTimer);
+  let shown = 0;
+  coverTimer = setInterval(() => {
+    try {
+      const picture = rewindFrames[rewindFrames.length - 1]?.frame;
+      shown = picture && showsSomething(picture) ? shown + 1 : 0;
+      if (shown <= COVER_SETTLE) return;
+      clearInterval(coverTimer);
+      picture.toBlob((blob) => { if (blob) fetch(endpoint + '&cover=1', { method: 'POST', body: blob }).catch(() => {}); }, 'image/jpeg', 0.9);
+    } catch {
+      // A canvas with another site's pictures can't be read.
+      clearInterval(coverTimer);
+    }
+  }, 1000);
 };
 let sketch;
 let quickAsk;
@@ -2017,6 +2106,7 @@ const connectReload = () => {
     if (state.sketch === 'note') setSketching('drawing', false, false);
     else if (['drawing', 'finish', 'off'].includes(state.sketch)) setSketching(state.sketch);
     if (typeof state.quickAsk === 'boolean') setQuickAsk(state.quickAsk);
+    if (state.cover) sendCover();
     if (state.panel && typeof state.panel.id === 'string') deliverPanel(state.panel.id, state.panel.payload);
     if (state.tuning) wantTuning(state.tuning);
     if (state.inputMap !== undefined) usePadMap(state.inputMap);

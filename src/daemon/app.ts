@@ -219,6 +219,7 @@ import { EXTERNAL_MCP_PATH, EXTERNAL_MCP_ROOTS_HEADER, type ExternalAgentSetting
 import type { UpdateWebSearchSettings } from "../shared/web-search.js";
 import { WebSearchSettingsStore } from "./web-search-settings.js";
 import { WebSearchService } from "./web-search.js";
+import { loadSharp } from "./sharp.js";
 import { registerWebRendererRoutes, rewriteWebApiUrl } from "./web-renderer.js";
 import { LOW_MEMORY_PROFILE } from "../shared/low-memory.js";
 
@@ -737,6 +738,14 @@ export function createApp(options: AppOptions = {}) {
         if (asked) events.publish(project.id, "preview.noted", { client, chat: true });
         app.log.warn({ err: error }, "A playtest note could not be saved");
       });
+    },
+    // Browsers differ in what they encode, so the page sends JPEG and the cover is made here.
+    onCover: (project, picture) => {
+      void (async () => {
+        const sharp = await loadSharp();
+        await projects.setCover(project.id, await sharp(picture).webp({ quality: 80 }).toBuffer(), "auto");
+        events.publish(project.id, "project.cover.changed", {});
+      })().catch((error: unknown) => app.log.warn({ err: error }, "An automatic cover could not be saved"));
     },
     onQuickAsk: async (project, _client, report, signal, onText) => {
       const tuning = await gameTuning.state(project).catch(() => undefined);
@@ -5245,6 +5254,17 @@ export function createApp(options: AppOptions = {}) {
       if (!project) return reply.code(404).send({ error: "Project not found" });
       if (!previews.setSketching(project, request.body.client, request.body.state) && (request.body.state === "drawing" || request.body.state === "note"))
         return reply.code(409).send({ error: "The preview is not running" });
+      return reply.code(204).send();
+    },
+  );
+  // Asks a preview page for the automatic cover, which the desktop app takes from its own window instead.
+  app.put<{ Params: { projectId: string }; Body: { client: string } }>(
+    "/projects/:projectId/preview/cover",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["client"], properties: { client: { type: "string", pattern: "^[a-zA-Z0-9-]{1,100}$" } } } } },
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      if (!previews.requestCover(project, request.body.client)) return reply.code(409).send({ error: "The preview is not running" });
       return reply.code(204).send();
     },
   );

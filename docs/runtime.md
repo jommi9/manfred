@@ -1213,6 +1213,17 @@ server running. Only browser mode stops this way: the desktop app and
 `bun run dev` do not. Opening the app again starts it as before. See
 `src/daemon/idle-shutdown.ts` and `test/idle-shutdown.test.ts`.
 
+## Automatic covers
+
+A project's cover is taken from its preview about a second after a page of it
+loads, unless the person uploaded one. The desktop app captures its own window.
+A browser tab can't, so there the editor asks the game's page
+(`PUT /projects/:id/preview/cover`): the preview bridge sends the newest of the
+frames it keeps for rewinding, once the game's canvas has shown something other
+than one flat colour for a few seconds, and the daemon saves it as WebP. Only
+canvases are in it, so a game that opens on an HTML menu gets its cover when
+play reaches a canvas. `project.cover.changed` tells open lists to show it.
+
 ## Desktop background running
 
 **Settings → General → Keep running after closing the window** is off by

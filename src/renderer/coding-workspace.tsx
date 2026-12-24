@@ -61,7 +61,8 @@ import type { GameTuningState } from "../shared/game-tuning.js";
 import { GameTuningPanel } from "./game-tuning-panel.js";
 import { PlaytestNotesPanel } from "./playtest-notes-panel.js";
 import { AgentPanelsDrawer, type AgentPanelLiveMessage } from "./agent-panels-drawer.js";
-import { createWorkspaceEntry, deleteWorkspaceEntry, listAgentPanels, setPreviewInputMap, setPreviewPicking, setPreviewQuickAsk, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { createWorkspaceEntry, deleteWorkspaceEntry, listAgentPanels, setPreviewInputMap, setPreviewPicking, setPreviewQuickAsk, setPreviewSketching, listPlaytestNotes, playPlaytestNote, getProjectCover, getProjectCoverState, getWorkspaceFile, listWorkspaceFiles, renameWorkspaceEntry, requestPreviewCover, saveProjectAssetToLibrary, setProjectCover } from "./api.js";
+import { projectCoverChanged } from "./use-project-image-preview.js";
 import { captureElementImage } from "./page-capture.js";
 import { AssetThumbnail, WorkspaceAssetDialog, assetSortDetail, fileExtension, fileName, filterAssets, hasMediaType, libraryAssetOriginLabel, mediaTypeLabel, type BrowsableAsset, type MediaFilter, type ProjectAssetFilters } from "./asset-browser.js";
 import { sortAssets, type AssetSort } from "./asset-sort.js";
@@ -1081,9 +1082,14 @@ export function PreviewView({ project, client, onAskAgent, onOpenFile, onLogs, r
   function scheduleCoverCapture(element: HTMLElement): void {
     frame.current = element;
     clearTimeout(captureTimer.current);
-    if (!project || !window.ohMyGameDesktop?.capturePage) return;
+    if (!project) return;
     captureTimer.current = setTimeout(() => {
       if (captureBlocked.current) return;
+      // A browser can't take a picture of the page, so the game's own page sends one.
+      if (!window.ohMyGameDesktop?.capturePage) {
+        if (client) void requestPreviewCover(project.id, client).catch(() => {});
+        return;
+      }
       void captureProjectCover(project.id, element, native ? () => native.capture(project.id) : undefined).catch(() => {});
     }, 1_000);
   }
@@ -1166,7 +1172,9 @@ async function captureProjectCover(projectId: string, frame: HTMLElement, captur
   // A publish dialog can cover the preview in the desktop window's screenshot.
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
   const cover = await captureElementImage(frame, 800, undefined, capture);
-  if (cover) await setProjectCover(projectId, cover, "auto");
+  if (!cover) return;
+  await setProjectCover(projectId, cover, "auto");
+  projectCoverChanged(projectId);
 }
 
 export function normalizePreviewPath(value: string): string {
