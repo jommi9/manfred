@@ -82,10 +82,18 @@ function installProjectRuntime(type: ProjectState["type"] = "general") {
         conversation, cursor: 0, agent: { status: "idle" }, settings: {}, plan: { mode: "normal" }, turns: [], pendingPrompts: [], scheduledMessages: [],
       }
       : /\/models(\?|$)/.test(route) || route.endsWith("/catalog") ? { models: [], providers: [] }
+      : route.endsWith("/notes") ? { notes: [] }
+      : route.endsWith("/panels") ? { panels: [] }
       : route.includes("capabilities") ? { plugins: [], skills: [] } : []);
   }));
   return { posts, previews };
 }
+
+/** A service with nothing in it, with each list in the shape its route sends. */
+const emptyLists = () => vi.fn(async (url: string) => {
+  const route = new URL(url).pathname;
+  return Response.json(route.endsWith("/notes") ? { notes: [] } : route.endsWith("/panels") ? { panels: [] } : []);
+});
 
 describe("renderer service recovery", () => {
   it.each([1, 2])(
@@ -501,7 +509,7 @@ describe("renderer service recovery", () => {
 describe("pane and preview boundaries", () => {
   it("tracks internal navigation without replacing the game and reloads or opens its current scene", async () => {
     installDesktop();
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+    vi.stubGlobal("fetch", emptyLists());
     const { CodingWorkspace } = await import("../src/renderer/coding-workspace.js");
     const { updateRuntimeConnection } = await import("../src/renderer/runtime-connection.js");
     updateRuntimeConnection(ready(1));
@@ -546,7 +554,7 @@ describe("pane and preview boundaries", () => {
 
   it("opens preview logs over the Code panel while the game is hidden", async () => {
     installDesktop();
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+    vi.stubGlobal("fetch", emptyLists());
     const { CodingWorkspace } = await import("../src/renderer/coding-workspace.js");
     const { createPanelNodes } = await import("../src/renderer/panel-layout.js");
     const { updateRuntimeConnection } = await import("../src/renderer/runtime-connection.js");

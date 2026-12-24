@@ -11727,6 +11727,12 @@ summary.work-summary:hover {
   gap: var(--space-4);
 }
 
+.project-plugins-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .project-plugins-section {
   display: flex;
   flex-direction: column;
@@ -12150,4 +12156,10 @@ summary.work-summary:hover {
     border: 0;
     background: var(--color-border);
   }
+}
+
+/* A new panel for one project: its name and what it should do */
+.new-project-panel {
+  display: grid;
+  gap: var(--space-3);
 }

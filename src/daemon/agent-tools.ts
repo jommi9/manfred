@@ -20,6 +20,7 @@ import { getWorkspaceMedia } from "./workspace.js";
 import type { GameRuntimeAdapter, GameUseOpenTarget } from "../shared/playtest.js";
 import type { WebSearchExecution, WebSearchInput } from "../shared/web-search.js";
 import { createGameUseTool } from "./playtest-tools.js";
+import type { PlaytestTrials } from "./playtest-trials.js";
 import { checkCanvasWorkspace } from "./canvas-check.js";
 import type { CanvasStore } from "./canvas-workspace.js";
 import { readCanvasAssets } from "./canvas-assets.js";
@@ -125,6 +126,8 @@ export function createAgentTools(
     resolveOpenTarget: (signal?: AbortSignal) => Promise<GameUseOpenTarget>;
     /** The highest frame a plugin's captureFrame takes. */
     maxFrame?: number;
+    /** Records how game_use's abilities on trial do. */
+    trials?: PlaytestTrials;
   },
   searchWeb?: SearchWeb,
   canvasStore?: CanvasStore,
@@ -928,7 +931,7 @@ export function createAgentTools(
       };
     },
   })] : []), ...(playtest?.driver.available && offersGameUse(project, playtest.driver)
-    ? [createGameUseTool(playtest.driver, playtest.resolveOpenTarget, { maxFrame: playtest.maxFrame })]
+    ? [createGameUseTool(playtest.driver, playtest.resolveOpenTarget, { maxFrame: playtest.maxFrame, trials: playtest.trials })]
     : [])]);
 }
 

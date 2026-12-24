@@ -79,6 +79,8 @@
     "test:node-runtime": "bun run build:daemon && node scripts/test-node-runtime.mjs",
     "test:installer-progress": "node scripts/test-installer-progress.mjs",
     "test:desktop-game": "bun run build:host && bun run build:renderer && node scripts/test-web-game-runtime.mjs",
+    "playtest:trials": "bun scripts/playtest-trials.ts",
+    "test:playtest-trials": "node scripts/test-playtest-trials.mjs",
     "test:game-recording": "bun run build:host && bun run build:renderer && node scripts/test-game-recording.mjs"
   },
   "dependencies": {

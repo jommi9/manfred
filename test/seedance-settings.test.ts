@@ -328,7 +328,7 @@ describe("Seedance settings migration rehearsal", () => {
   it("exercises Node rehearsal with no apply option or credential output", async () => {
     await fixture(async (directory) => {
       const before = await settingsSnapshot(directory);
-      const run = (args: string[]) => promisify(execFile)("node", ["--conditions=ohmygame-source", "--import", "tsx", "scripts/rehearse-seedance-migration.ts", ...args]);
+      const run = (args: string[]) => promisify(execFile)("node", ["--conditions=ohmygame-source", "--import", "tsx", "--disable-warning=DEP0205", "scripts/rehearse-seedance-migration.ts", ...args]);
       const { stdout, stderr } = await run(["--data-dir", directory]);
       expect(JSON.parse(stdout)).toMatchObject({ status: "passed", checks: { rollback: true, sourceUnchanged: true } });
       expect(stdout).not.toContain(secret); expect(stderr).toBe("");

@@ -30,6 +30,7 @@ import { PROJECT_FILE_SCHEMA_URL, validateProjectFile } from "../src/shared/proj
 import { PROJECT_SCHEMA_FILE, projectSchemaJson } from "../scripts/plugin-schema.js";
 import { GODOT_PLUGIN_MCP_SERVER_ID } from "../src/shared/mcp.js";
 import { PLUGIN_PROJECT_KINDS } from "../src/shared/project-runtime.js";
+import { NEW_PANEL_ID, NEW_PANEL_PURPOSE_MAX, NEW_PANEL_TITLE_MAX, newProjectPanelPrompt, projectPanelName } from "../src/daemon/project-plugin-scaffold.js";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures/plugins");
 const BUNDLED = path.join(import.meta.dirname, "../.runtime/preinstalled-plugin-sources");
@@ -620,7 +621,7 @@ describe("project plugins", () => {
     try {
       await services.ready();
       const entry = services.index.get(UNREAL_PLUGIN)!;
-      await expect(services.values.update(entry, { endpoint: "http://127.0.0.1:9000/mcp" })).rejects.toThrow("newer OhMyGame");
+      await expect(services.values.update(entry, { endpoint: "http://127.0.0.1:9000/mcp" })).rejects.toThrow("newer Manfred");
       await services.values.forget(UNREAL_PLUGIN);
       expect(await readFile(path.join(directory, "configuration.json"), "utf8")).toBe(saved);
     } finally {
@@ -1140,6 +1141,59 @@ describe("plugins a project carries", () => {
     } finally {
       await services.close();
     }
+  });
+
+  it("makes a new panel the project loads at once, in the center and in its menu, at a free name", async () => {
+    const services = new PluginServices({ directory: await temporary(), hosts: { callTimeoutMs: 5_000, cancelGraceMs: 200 } });
+    const folder = await temporary();
+    try {
+      await writeProjectFile(folder, (file) => file, { type: "general" });
+      const id = await services.newProjectPanelId(folder, "Heat <look>");
+      expect(id).toBe("project/heat-look");
+      expect(await services.newProjectPanel(folder, id, { title: "Heat <look>", purpose: "Tune the skin's heat." })).toEqual({ path: ".ohmygame/plugins/project/heat-look", panel: NEW_PANEL_ID });
+      const resolved = await services.resolve(folder);
+      const state = resolved.ok ? resolved.plugins.find((plugin) => plugin.id === id) : undefined;
+      // The project's own code, with nothing to allow.
+      expect(state).toMatchObject({ status: "active", entry: { source: "project", manifest: {
+        displayName: "Heat <look>", description: "Tune the skin's heat.", ui: { major: 1 },
+        contributes: { panels: [{ id: NEW_PANEL_ID, area: "center", entry: "./ui/panel.html" }] },
+      } } });
+      expect(await services.commands(folder)).toEqual([expect.objectContaining({ plugin: id, title: "Heat <look>", run: { openPanel: NEW_PANEL_ID }, slots: [{ slot: "project.menu" }] })]);
+      const page = await readFile(path.join(folder, ".ohmygame/plugins/project/heat-look/ui/panel.html"), "utf8");
+      expect(page).toContain('heading="Heat &lt;look&gt;"');
+      expect(page).not.toContain("<script>");
+      expect(await readFile(path.join(folder, ".ohmygame/plugins/project/heat-look/ui/panel.js"), "utf8")).toContain('import { connect } from "/_ohmygame/plugin-ui.js"');
+
+      // All a person can write: the manifest keeps its start, and the plugin still loads.
+      await services.newProjectPanel(folder, "project/long", { title: "😀".repeat(NEW_PANEL_TITLE_MAX / 2), purpose: `Two\nlines ${"😀".repeat((NEW_PANEL_PURPOSE_MAX - 10) / 2)}` });
+      const long = await services.resolve(folder);
+      expect(long.ok && long.plugins.find((plugin) => plugin.id === "project/long")).toMatchObject({ status: "active", entry: { manifest: { description: expect.stringMatching(/^Two lines .*…$/u) } } });
+
+      // The same name again gets a number; a folder already there is never written over.
+      expect(await services.newProjectPanelId(folder, "Heat look")).toBe("project/heat-look-2");
+      await expect(services.newProjectPanel(folder, id, { title: "Again" })).rejects.toThrow("already has project/heat-look");
+      await expect(services.newProjectPanel(folder, "acme/tool", { title: "Tool" })).rejects.toThrow("Not a project's own plugin id");
+      // Nor does a new panel take a name the project file turned off earlier, which would leave it off.
+      await writeProjectFile(folder, (file) => ({ ...file, plugins: { "project/shop": false, "acme/map": "1.0.0" } }));
+      expect(await services.newProjectPanelId(folder, "Shop")).toBe("project/shop-2");
+      expect(await services.newProjectPanelId(folder, "Map")).toBe("project/map");
+      // A name with no letters or digits it can use is still a panel.
+      expect(await services.newProjectPanelId(folder, "熱")).toBe("project/panel");
+    } finally {
+      await services.close();
+    }
+  });
+
+  it("asks the project's agent to build a new panel out, and what it should do when it wasn't said", () => {
+    expect(projectPanelName("Object Placement", () => false)).toBe("object-placement");
+    expect(projectPanelName("Säätö: ÄÖ!", (name) => name === "saato-ao")).toBe("saato-ao-2");
+    const prompt = newProjectPanelPrompt("project/heat-look", { title: "Heat look", purpose: "Tune the skin's heat." });
+    expect(prompt).toContain(".ohmygame/plugins/project/heat-look/");
+    expect(prompt).toContain("It should: Tune the skin's heat.");
+    expect(prompt).toContain('project_guide({ topic: "plugins" })');
+    // The agent gets all of a long description, which the manifest has no room for.
+    expect(newProjectPanelPrompt("project/heat-look", { title: "Heat look", purpose: "x".repeat(NEW_PANEL_PURPOSE_MAX) })).toContain("x".repeat(NEW_PANEL_PURPOSE_MAX));
+    expect(newProjectPanelPrompt("project/heat-look", { title: "Heat look" })).toContain("Ask me what it should do");
   });
 
   it("carries nothing in a project from elsewhere until it starts, or in safe mode", async () => {

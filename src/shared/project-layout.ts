@@ -52,6 +52,8 @@ export function isProjectMediaPath(relativePath: string): boolean {
  * archives and builds leave them out.
  */
 export const PLAYTEST_NOTES_DIRECTORY = ".ohmygame/local/notes";
+/** Game states agents saved with game_use, to start later playtests from. */
+export const PLAYTEST_MOMENTS_DIRECTORY = ".ohmygame/local/moments";
 /**
  * Custom panels an agent built for this game (config boards, animation checkers,
  * state inspectors), one folder each (`<id>/panel.json` + `index.html`). They

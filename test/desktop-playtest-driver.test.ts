@@ -1,5 +1,5 @@
 import { Window as DOMWindow, type HTMLInputElement as TestInput } from "happy-dom";
-import { FOCUS_TARGET_SCRIPT } from "../src/desktop/page-input.js";
+import { FOCUS_TARGET_SCRIPT, keyboardEvent } from "../src/desktop/page-input.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaytestSnapshot } from "../src/shared/playtest.js";
 
@@ -437,6 +437,40 @@ describe("electron playtest driver", () => {
       "Input.dispatchTouchEvent", "Input.dispatchTouchEvent",
     ]);
     expect(electron.windows[0]?.setContentSize).toHaveBeenCalledWith(390, 844);
+    driver.close();
+  });
+
+  it("sends keys the way a keyboard does, by what they type or by their place", async () => {
+    expect(keyboardEvent("f")).toEqual({ key: "f", code: "KeyF", text: "f", windowsVirtualKeyCode: 70 });
+    expect(keyboardEvent("KeyF")).toEqual(keyboardEvent("f"));
+    expect(keyboardEvent("Digit2")).toMatchObject({ key: "2", code: "Digit2" });
+    expect(keyboardEvent("Space")).toEqual({ key: " ", code: "Space", text: " ", windowsVirtualKeyCode: 32 });
+    expect(keyboardEvent("/")).toMatchObject({ key: "/", code: "Slash" });
+    expect(keyboardEvent("Shift")).toEqual({ key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 });
+    expect(keyboardEvent("ArrowUp")).toEqual({ key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 });
+  });
+
+  // The clock itself runs in a real window: bun run test:playtest-trials.
+  it("holds keys together and lets them all go when it is stopped", async () => {
+    const driver = new ElectronPlaytestDriver();
+    const [sessionId] = await openPlayers(driver, 1);
+    const controller = new AbortController();
+    const acting = driver.request({ operation: "act", sessionId: sessionId!, actions: [{ type: "hold", keys: ["w", "d"], milliseconds: 5_000 }] }, controller.signal);
+    await vi.waitFor(() => expect(electron.windows[0]!.debugger.commands).toHaveLength(2));
+    controller.abort();
+    await expect(acting).rejects.toThrow("aborted");
+    expect(electron.windows[0]!.debugger.commands.map(({ parameters }) => { const event = parameters as { type: string; code: string }; return `${event.type} ${event.code}`; }))
+      .toEqual(["keyDown KeyW", "keyDown KeyD", "keyUp KeyD", "keyUp KeyW"]);
+    await expect(driver.request({ operation: "act", sessionId: sessionId!, actions: [{ type: "hold", milliseconds: 10 }] })).rejects.toThrow("hold needs keys");
+    driver.close();
+  });
+
+  it("leaves a session opened without freeze as it was", async () => {
+    const driver = new ElectronPlaytestDriver();
+    const [sessionId] = await openPlayers(driver, 1);
+    const acted = await driver.request({ operation: "act", sessionId: sessionId!, actions: [{ type: "wait", milliseconds: 1 }] });
+    expect(acted.operation === "act" && acted.snapshot).not.toHaveProperty("trials");
+    expect(electron.windows[0]!.debugger.commands).toEqual([]);
     driver.close();
   });
 

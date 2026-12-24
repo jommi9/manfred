@@ -1069,6 +1069,19 @@ export async function forkProjectPlugin(projectId: string, id: string): Promise<
   await request(`/projects/${encodeURIComponent(projectId)}/plugins/${pluginPath(id)}/fork`, { method: "POST" });
 }
 
+/** A new panel a project made for itself: its plugin `project/<name>`, the panel to open, and what its agent is asked to build it out with. */
+export interface NewProjectPanelResult {
+  id: string;
+  panel: string;
+  path: string;
+  prompt: string;
+}
+
+/** Makes a new panel for the project, a `project/<name>` plugin that opens in the center; Undo in Plugin changes takes it back. */
+export async function createProjectPanel(projectId: string, panel: { title: string; purpose?: string }): Promise<NewProjectPanelResult> {
+  return request(`/projects/${encodeURIComponent(projectId)}/plugins/project`, { method: "POST", body: JSON.stringify(panel) });
+}
+
 /** Deletes a project's copy of a plugin, so it uses the installed one again. */
 export async function deleteProjectPluginCopy(projectId: string, id: string): Promise<void> {
   await request(`/projects/${encodeURIComponent(projectId)}/plugins/${pluginPath(id)}/fork`, { method: "DELETE" });

@@ -79,6 +79,7 @@ import { ConversationManager, sessionDirectory, type StoredConversation } from "
 import { ConversationImageStore } from "./conversation-images.js";
 import { OwnedPlaytestDriver } from "./owned-playtest.js";
 import { createGameUseTool } from "./playtest-tools.js";
+import { PlaytestTrials } from "./playtest-trials.js";
 import { ExternalMcpService } from "./external-mcp.js";
 import { generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generateGameIdea, generateProjectName } from "./text-generation.js";
 import { TextModels } from "./text-models.js";
@@ -175,6 +176,7 @@ import { PluginAssistant, PluginAssistantError, type PluginAssistantTool } from 
 import { readPluginAssistantRequest } from "../shared/plugin-assistant.js";
 import { PLUGIN_MODEL_LIMITS, readPluginModelRequest } from "../shared/plugin-models.js";
 import { PluginChangeError, PluginWrites } from "./plugin-writes.js";
+import { NEW_PANEL_PURPOSE_MAX, NEW_PANEL_TITLE_MAX, newProjectPanelPrompt } from "./project-plugin-scaffold.js";
 import { PluginConfigurationError } from "./plugin-values.js";
 import { downloadRelease, installRelease, PluginReleaseError, type PluginReleaseKeys } from "./plugin-releases.js";
 import { PluginMarket, type PluginMarketOptions } from "./plugin-market.js";
@@ -1212,6 +1214,7 @@ export function createApp(options: AppOptions = {}) {
         ? async (): Promise<GameUseOpenTarget> => ({ runtime: "plugin", provider: plugin.provider, projectPath: project.workspacePath })
         : (signal?: AbortSignal) => playtestTarget(project, signal),
       maxFrame: plugin?.spec.maxFrame,
+      ...(plugin ? {} : { trials: new PlaytestTrials(dataDirectory, project) }),
     };
   };
   const projectForHostFolder = async (folder: string) => {
@@ -2691,6 +2694,26 @@ export function createApp(options: AppOptions = {}) {
     forkChange(request, reply, "fork", "Copy the plugin into the project", (folder, id) => pluginServices.forkPlugin(folder, id)));
   app.delete<ForkParams>("/projects/:projectId/plugins/:publisher/:name/fork", (request, reply) =>
     forkChange(request, reply, "fork:delete", "Delete the project's copy of the plugin", (folder, id) => pluginServices.deleteCopy(folder, id)));
+
+  // A new panel the person makes for the project from the app, `project/<name>`: a plugin change Undo takes back, and a request for the agent to build it out.
+  app.post<{ Params: { projectId: string }; Body: { title: string; purpose?: string } }>("/projects/:projectId/plugins/project", {
+    schema: { body: { type: "object", required: ["title"], additionalProperties: false, properties: {
+      title: { type: "string", pattern: "\\S", maxLength: NEW_PANEL_TITLE_MAX },
+      purpose: { type: "string", maxLength: NEW_PANEL_PURPOSE_MAX },
+    } } },
+  }, async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    const panel = { title: request.body.title.trim(), ...(request.body.purpose?.trim() ? { purpose: request.body.purpose.trim() } : {}) };
+    try {
+      const id = await pluginServices.newProjectPanelId(project.workspacePath, panel.title);
+      const { result } = await pluginWrites.run(project, { plugin: id, action: "new-panel", title: "Make a new panel" },
+        () => pluginServices.newProjectPanel(project.workspacePath, id, panel));
+      return reply.code(201).send({ id, ...result, prompt: newProjectPanelPrompt(id, panel) });
+    } catch (cause) {
+      return cause instanceof PluginChangeError || cause instanceof ProjectWriteError ? pluginChangeReply(reply, cause) : storeReply(reply, cause);
+    }
+  });
 
   // Plugins' pages: served by their own server, which starts with the first panel shown.
   let pluginUi: Promise<PluginUiServer> | undefined;

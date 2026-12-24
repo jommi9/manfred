@@ -691,7 +691,7 @@ describe("MiniMax migration inspection", () => {
   });
 
   it("runs the rehearsal through Node without exposing secrets or offering an apply mode", async () => {
-    const run = (args: string[]) => promisify(execFile)("node", ["--conditions=ohmygame-source", "--import", "tsx", "scripts/rehearse-minimax-migration.ts", ...args]);
+    const run = (args: string[]) => promisify(execFile)("node", ["--conditions=ohmygame-source", "--import", "tsx", "--disable-warning=DEP0205", "scripts/rehearse-minimax-migration.ts", ...args]);
     await fixture({ "minimax.json": { version: 1, cnApiKey: secret } }, async (directory) => {
       const { stdout, stderr } = await run(["--data-dir", directory]);
       expect(JSON.parse(stdout)).toMatchObject({ status: "passed", activation: "held", checks: { rollback: true, cleanup: true } });
@@ -702,7 +702,7 @@ describe("MiniMax migration inspection", () => {
   });
 
   it("runs the documented Node command, distinguishes blockers from invalid arguments, and has no apply mode", async () => {
-    const run = (args: string[]) => promisify(execFile)("node", ["--conditions=ohmygame-source", "--import", "tsx", "scripts/inspect-minimax-migration.ts", ...args]);
+    const run = (args: string[]) => promisify(execFile)("node", ["--conditions=ohmygame-source", "--import", "tsx", "--disable-warning=DEP0205", "scripts/inspect-minimax-migration.ts", ...args]);
     await fixture({}, async (directory) => {
       const { stdout, stderr } = await run(["--data-dir", directory]);
       expect(JSON.parse(stdout).activation).toBe("held");

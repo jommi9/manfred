@@ -67,8 +67,8 @@ export function registerCheckpointRoutes(
     // Project removal acquires its own workspace lock.
     if (request.method === "DELETE" && route === "/projects/:projectId") return true;
     if (exempt(request.url) || /^\/projects\/:projectId\/(?:tuning|plugin-changes|plugin-panel-captures|plugin-assistant)(?:\/|$)/.test(route)) return true;
-    // Copying a plugin into the project, or deleting the copy, takes the workspace as a plugin change.
-    if (route === "/projects/:projectId/plugins/:publisher/:name/fork") return true;
+    // Copying a plugin into the project, deleting the copy, or making a new panel takes the workspace as a plugin change.
+    if (route === "/projects/:projectId/plugins/:publisher/:name/fork" || route === "/projects/:projectId/plugins/project") return true;
     if (!route.startsWith("/projects/:projectId/plugin-files/")) return false;
     // These writes take the workspace themselves or join the tool holding it.
     if (request.method !== "GET" && request.method !== "HEAD") return true;

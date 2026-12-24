@@ -75,6 +75,7 @@ describe("daemon", () => {
     await app.inject({ method: "PATCH", url: `/projects/${project.id}`, payload: { name: "Renamed" } });
     await vi.waitFor(() => expect(names[0]?.name).toBe("Renamed"));
     const conversation = (await app.inject({ method: "POST", url: `/projects/${project.id}/conversations` })).json();
+    const busy = (status: string) => [{ projectId: project.id, status, activeCount: 1, conversationIds: [conversation.id] }];
     try {
       const response = await app.inject({
         method: "POST",
@@ -83,7 +84,7 @@ describe("daemon", () => {
       });
       expect(response.statusCode).toBe(202);
       await vi.waitFor(() => expect(prompt).toHaveBeenCalled());
-      expect(await activity()).toEqual([{ projectId: project.id, status: "running" }]);
+      expect(await activity()).toEqual(busy("running"));
       // A running conversation stays in the list; an idle one leaves it.
       const conversations = `/projects/${project.id}/conversations`;
       expect((await app.inject({ method: "POST", url: `${conversations}/${conversation.id}/archive` })).statusCode).toBe(409);
@@ -96,9 +97,9 @@ describe("daemon", () => {
       expect((await app.inject({ method: "DELETE", url: `${conversations}/archived/missing` })).statusCode).toBe(404);
       expect((await app.inject({ method: "GET", url: "/projects" })).json()).toEqual([expect.objectContaining({ id: project.id })]);
       await app.inject({ method: "POST", url: `/projects/${project.id}/conversations/${conversation.id}/turns/${response.json().turnId}/cancel` });
-      expect(await activity()).toEqual([{ projectId: project.id, status: "cancelling" }]);
+      expect(await activity()).toEqual(busy("cancelling"));
       // Cancellation is visible even before the pending prompt settles.
-      await vi.waitFor(() => expect(streamed.at(-1)).toEqual([{ projectId: project.id, status: "cancelling" }]), { timeout: 3_000 });
+      await vi.waitFor(() => expect(streamed.at(-1)).toEqual(busy("cancelling")), { timeout: 3_000 });
     } finally {
       finish();
     }
@@ -106,8 +107,8 @@ describe("daemon", () => {
     try {
       await vi.waitFor(() => expect(streamed).toEqual([
         [],
-        [{ projectId: project.id, status: "running" }],
-        [{ projectId: project.id, status: "cancelling" }],
+        busy("running"),
+        busy("cancelling"),
         [],
       ]), { timeout: 3_000 });
       // Closing the daemon ends streams that clients still hold open instead of waiting for them.

@@ -3,20 +3,36 @@ export function keyboardEvent(key: string): {
   key: string;
   code: string;
   text?: string;
+  windowsVirtualKeyCode?: number;
 } {
   if (!key || key.length > 40) throw new Error("Invalid playtest key");
-  const aliases: Record<string, string> = {
-    " ": "Space",
-    Escape: "Escape",
-    Enter: "Enter",
-    Tab: "Tab",
-  };
+  // A key is named by what it types ("w") or by its place on the keyboard ("KeyW").
+  const place = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(key);
+  const typed = place ? (place[1]?.toLowerCase() ?? place[2]!) : key === "Space" ? " " : key;
+  if (/^[a-z]$/i.test(typed)) return { key: typed, code: `Key${typed.toUpperCase()}`, text: typed, windowsVirtualKeyCode: typed.toUpperCase().charCodeAt(0) };
+  if (/^[0-9]$/.test(typed)) return { key: typed, code: `Digit${typed}`, text: typed, windowsVirtualKeyCode: typed.charCodeAt(0) };
+  const modifier = /^(Shift|Control|Alt|Meta)(Left|Right)?$/.exec(key);
+  if (modifier) return { key: modifier[1]!, code: `${modifier[1]}${modifier[2] ?? "Left"}`, windowsVirtualKeyCode: NAMED_KEY_CODES[modifier[1]!] };
+  const named = NAMED_KEY_CODES[typed];
   return {
-    key,
-    code: aliases[key] ?? key,
-    ...(key.length === 1 ? { text: key } : {}),
+    key: typed,
+    code: PUNCTUATION_CODES[typed] ?? typed,
+    ...(typed.length === 1 ? { text: typed } : {}),
+    ...(named ? { windowsVirtualKeyCode: named } : {}),
   };
 }
+
+/** Where the characters that aren't letters or digits are on a US keyboard. */
+const PUNCTUATION_CODES: Record<string, string> = {
+  " ": "Space", "-": "Minus", "=": "Equal", "[": "BracketLeft", "]": "BracketRight", "\\": "Backslash", ";": "Semicolon", "'": "Quote",
+  "`": "Backquote", ",": "Comma", ".": "Period", "/": "Slash", "?": "Slash", "+": "Equal", "_": "Minus",
+};
+
+/** What older games read as `keyCode`. */
+const NAMED_KEY_CODES: Record<string, number> = {
+  " ": 32, Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, Shift: 16, Control: 17, Alt: 18, Meta: 91,
+  ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, End: 35, Home: 36,
+};
 
 export async function abortableDelay(
   milliseconds: number,

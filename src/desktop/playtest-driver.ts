@@ -30,6 +30,24 @@ import { analyzeBitmap } from "../shared/capture-analysis.js";
 import type { GameRecorder } from "./game-recorder.js";
 import { isLocalSignInPage } from "./game-sign-in.js";
 import { DEFAULT_MEMORY_PROFILE } from "../shared/low-memory.js";
+import {
+  actionTrial,
+  HOLD_MAX_KEYS,
+  HOLD_MAX_MS,
+  MAX_MOMENT_BYTES,
+  PLAY_UNTIL_MAX_MS,
+  type PlaytestTrialAction,
+  type PlaytestTrialReport,
+  type PlayUntilResult,
+} from "../shared/playtest-trials.js";
+import {
+  CLOCK_SCRIPT,
+  CLOCK_TOGGLE_SCRIPT,
+  FIRST_FRAMES_SCRIPT,
+  GO_TO_MOMENT_SCRIPT,
+  PLAY_UNTIL_SCRIPT,
+  SAVE_MOMENT_SCRIPT,
+} from "./playtest-trial-scripts.js";
 
 interface PlaytestSession {
   id: string;
@@ -43,6 +61,12 @@ interface PlaytestSession {
   idleTimer?: ReturnType<typeof setTimeout>;
   /** Settles when the recording in progress, or one that hit its time limit, has been saved. */
   recording?: Promise<GameRecordingSaved>;
+  /** On trial: the game runs only while an act does. */
+  freeze?: boolean;
+  /** On trial: states this session saved, by name. */
+  moments: Map<string, unknown>;
+  /** Errors the page has logged or thrown so far, for `playUntil`. */
+  errors: number;
 }
 
 /** A frame of the page and how its coordinates map to the window's. */
@@ -103,7 +127,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
   async request(request: PlaytestRequest, signal?: AbortSignal): Promise<PlaytestResult> {
     signal?.throwIfAborted();
     switch (request.operation) {
-      case "open": return { operation: "open", snapshot: await this.#open(request.target, request.viewport ?? { width: 1280, height: 720 }, signal, request.networkControl) };
+      case "open": return { operation: "open", snapshot: await this.#open(request.target, request.viewport ?? { width: 1280, height: 720 }, signal, request.networkControl, request.freeze) };
       case "reload": return { operation: "reload", snapshot: await this.#reload(this.#activeSession(request.sessionId), signal) };
       case "network": return { operation: "network", snapshot: await this.#network(this.#activeSession(request.sessionId), request.online, signal) };
       case "inspect": return { operation: "inspect", snapshot: await this.#inspect(this.#activeSession(request.sessionId), signal) };
@@ -126,7 +150,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
     for (const id of [...this.#sessions.keys()]) this.#close(id);
   }
 
-  async #open(target: GameUseOpenTarget, viewport: PlaytestViewport, signal?: AbortSignal, networkControl = false): Promise<PlaytestSnapshot> {
+  async #open(target: GameUseOpenTarget, viewport: PlaytestViewport, signal?: AbortSignal, networkControl = false, freeze = false): Promise<PlaytestSnapshot> {
     if (target.runtime !== "web") throw new Error(`Electron game use does not support the ${target.runtime} runtime`);
     const url = validatedPlaytestUrl(target.url);
     validateViewport(viewport);
@@ -158,7 +182,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
         partition: `ohmygame-playtest-${id}`,
       },
     });
-    const state: PlaytestSession = { id, origin: url.origin, window, ready: false, logs: [], failedRequests: [] };
+    const state: PlaytestSession = { id, origin: url.origin, window, ready: false, logs: [], failedRequests: [], moments: new Map(), errors: 0, ...(freeze ? { freeze } : {}) };
     this.#sessions.set(id, state);
     this.#resetIdleTimer(state);
     this.#publishWatchState();
@@ -182,6 +206,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
     window.webContents.on("will-redirect", preventCrossOriginNavigation);
     window.webContents.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("console-message", (details) => {
+      if (details.level === "error") state.errors += 1;
       state.logs.push({
         level: details.level,
         message: truncate(details.message, 4_000),
@@ -242,8 +267,19 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
         const port = await state.proxy.listen();
         await webContents.session.setProxy({ proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: "<-loopback>" });
       }
+      if (freeze) {
+        // The debugger only takes a script for later pages once the window has a page.
+        await window.loadURL("about:blank");
+        await webContents.debugger.sendCommand("Page.enable");
+        await webContents.debugger.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK_SCRIPT });
+      }
       await window.loadURL(url.href);
       signal?.throwIfAborted();
+      if (freeze) {
+        await webContents.executeJavaScript(FIRST_FRAMES_SCRIPT, true);
+        if (!await this.#runClock(state, false)) throw new Error("This page can't be frozen; open it without freeze");
+        signal?.throwIfAborted();
+      }
       state.ready = true;
       if (this.#visible) {
         window.showInactive();
@@ -317,20 +353,140 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
       capabilities: this.capabilities,
       logs: [...state.logs],
       failedRequests: [...state.failedRequests],
+      ...(state.freeze ? { trials: { frozen: true } } : {}),
     };
   }
 
   async #act(state: PlaytestSession, actions: PlaytestAction[], signal?: AbortSignal): Promise<PlaytestSnapshot> {
     checkedActionCount(actions);
-    await this.#runActions(state, actions, signal);
-    return this.#inspect(state, signal);
+    const report = await this.#runActions(state, actions, signal);
+    return withTrials(await this.#inspect(state, signal), report);
   }
 
-  async #runActions(state: PlaytestSession, actions: PlaytestAction[], signal?: AbortSignal): Promise<void> {
-    for (const action of actions) {
-      signal?.throwIfAborted();
-      this.#assertLive(state);
-      await this.#runAction(state, action, signal);
+  async #runActions(state: PlaytestSession, actions: PlaytestAction[], signal?: AbortSignal): Promise<PlaytestTrialReport> {
+    const report: PlaytestTrialReport = {};
+    try {
+      for (const [index, action] of actions.entries()) {
+        signal?.throwIfAborted();
+        this.#assertLive(state);
+        // Every time, since a playUntil freezes the moment it stops.
+        if (state.freeze) await this.#runClock(state, true);
+        if (isTrialAction(action)) {
+          const until = await this.#runTrialAction(state, action, report, signal);
+          if (until?.stopped === "error" && index < actions.length - 1) {
+            // What went wrong is still on screen; more input would bury it.
+            until.skipped = actions.length - 1 - index;
+            break;
+          }
+        } else await this.#runAction(state, action, signal);
+      }
+    } finally {
+      if (state.freeze && !state.window.isDestroyed()) await this.#runClock(state, false).catch(() => false);
+    }
+    return report;
+  }
+
+  /** Starts or stops the clock of the page and its child frames; false when the page has none. */
+  async #runClock(state: PlaytestSession, go: boolean): Promise<boolean> {
+    const script = `(${CLOCK_TOGGLE_SCRIPT})(${go})`;
+    const [main, ...children] = await this.#frames(state);
+    await Promise.all(children.map(({ frame }) => frame.executeJavaScript(script, true).catch(() => false)));
+    return await main!.frame.executeJavaScript(script, true) === true;
+  }
+
+  async #runTrialAction(state: PlaytestSession, action: PlaytestTrialAction, report: PlaytestTrialReport, signal?: AbortSignal): Promise<PlayUntilResult | undefined> {
+    const webContents = state.window.webContents;
+    switch (action.type) {
+      case "hold": {
+        const keys = action.keys ?? [];
+        if (!keys.length && !action.drag) throw new Error("hold needs keys, a drag, or both");
+        checkedMilliseconds("hold", action.milliseconds, HOLD_MAX_MS);
+        await this.#withKeys(state, keys, () => action.drag
+          ? this.#drag(state, checkedPoint(action.drag.from), checkedPoint(action.drag.to), action.milliseconds, signal)
+          : abortableDelay(action.milliseconds, signal));
+        await abortableDelay(50, signal);
+        return undefined;
+      }
+      case "saveMoment": {
+        const saved = await webContents.executeJavaScript(SAVE_MOMENT_SCRIPT, true) as { missing?: boolean; json?: string };
+        if (saved.missing || saved.json === undefined) throw new Error(NO_MOMENTS);
+        if (Buffer.byteLength(saved.json) > MAX_MOMENT_BYTES) throw new Error(`The game's state is over ${MAX_MOMENT_BYTES / 1024} KB, too large to save as a moment`);
+        const value: unknown = JSON.parse(saved.json);
+        state.moments.set(action.name, value);
+        (report.savedMoments ??= []).push({ name: action.name, state: value });
+        return undefined;
+      }
+      case "goToMoment": {
+        const value = action.state ?? state.moments.get(action.name);
+        if (value === undefined) throw new Error(`No moment is saved as ${action.name}`);
+        const result = await webContents.executeJavaScript(`(${GO_TO_MOMENT_SCRIPT})(${JSON.stringify(value)})`, true) as { missing?: boolean; error?: string };
+        if (result.missing) throw new Error(NO_MOMENTS);
+        if (result.error) throw new Error(`The game could not go to ${action.name}: ${result.error}`);
+        await abortableDelay(50, signal);
+        return undefined;
+      }
+      case "playUntil": {
+        checkedMilliseconds("playUntil", action.milliseconds, PLAY_UNTIL_MAX_MS);
+        const errors = state.errors;
+        const script = `(${PLAY_UNTIL_SCRIPT})(${JSON.stringify(action.when ?? [])}, ${action.milliseconds}, ${state.freeze === true})`;
+        const stop = (reason: string) => { if (!state.window.isDestroyed()) void webContents.executeJavaScript(`globalThis.__manfredStop?.(${JSON.stringify(reason)})`, true).catch(() => undefined); };
+        const watch = setInterval(() => { if (state.errors > errors) stop("error"); }, 50);
+        const aborted = () => stop("time");
+        signal?.addEventListener("abort", aborted, { once: true });
+        const limit = new AbortController();
+        try {
+          const found = await this.#withKeys(state, action.keys ?? [], () => Promise.race([
+            webContents.executeJavaScript(script, true) as Promise<PlayUntilResult & { noState?: boolean; missing?: string; available?: string[] }>,
+            // A page that leaves never answers.
+            abortableDelay(action.milliseconds + 2_000, limit.signal).then(() => { throw new Error("The game stopped answering during playUntil, or left the page"); }),
+          ]));
+          signal?.throwIfAborted();
+          if (found.noState) throw new Error("playUntil can only watch state when the game defines window.__OHMYGAME_STATE__ or __OHMYGAME_PLAYTEST__.snapshot; wait for text instead");
+          if (found.missing !== undefined) throw new Error(`${found.missing} is not in the game's state, which has: ${(found.available ?? []).join(", ")}`);
+          (report.playUntil ??= []).push(found);
+          return found;
+        } finally {
+          limit.abort();
+          clearInterval(watch);
+          signal?.removeEventListener("abort", aborted);
+        }
+      }
+    }
+  }
+
+  /** Holds keys down together while something runs, and always lets them go. */
+  async #withKeys<Result>(state: PlaytestSession, keys: string[], run: () => Promise<Result>): Promise<Result> {
+    if (keys.length > HOLD_MAX_KEYS) throw new Error(`Hold at most ${HOLD_MAX_KEYS} keys at once`);
+    const events = keys.map(keyboardEvent);
+    const debuggerApi = state.window.webContents.debugger;
+    const down: typeof events = [];
+    try {
+      for (const event of events) {
+        down.push(event);
+        await debuggerApi.sendCommand("Input.dispatchKeyEvent", { type: "keyDown", ...event });
+      }
+      return await run();
+    } finally {
+      if (!state.window.isDestroyed()) for (const event of down.reverse()) await debuggerApi.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    }
+  }
+
+  async #drag(state: PlaytestSession, from: { x: number; y: number }, to: { x: number; y: number }, milliseconds: number, signal?: AbortSignal): Promise<void> {
+    const send = (type: string, point: { x: number; y: number }, extra: object = {}) =>
+      state.window.webContents.debugger.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...extra });
+    await send("mouseMoved", from);
+    await send("mousePressed", from, { button: "left", buttons: 1, clickCount: 1 });
+    let point = from;
+    try {
+      const started = Date.now();
+      for (let part = 0; part < 1;) {
+        await abortableDelay(16, signal);
+        part = milliseconds ? Math.min(1, (Date.now() - started) / milliseconds) : 1;
+        point = { x: Math.round(from.x + (to.x - from.x) * part), y: Math.round(from.y + (to.y - from.y) * part) };
+        await send("mouseMoved", point, { button: "left", buttons: 1 });
+      }
+    } finally {
+      if (!state.window.isDestroyed()) await send("mouseReleased", point, { button: "left", clickCount: 1 });
     }
   }
 
@@ -366,11 +522,13 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
       controller.abort();
     };
     const taken: PlaytestStateSample[] = [];
+    const reports: PlaytestTrialReport[] = [];
     const ended: { elapsedMs: number; outcome: "completed" | "failed" | "stopped" }[] = [];
     const started = Date.now();
     try {
       await Promise.all([
-        ...players.map(({ sessionId, actions }, index) => this.#runActions(states[index]!, actions, controller.signal).then(() => {
+        ...players.map(({ sessionId, actions }, index) => this.#runActions(states[index]!, actions, controller.signal).then((report) => {
+          reports[index] = report;
           ended[index] = { elapsedMs: Date.now() - started, outcome: "completed" };
         }, (cause: unknown) => {
           // A player stopped because another failed is not the failure.
@@ -401,7 +559,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
       throw new Error(`${errorMessage(failure)} (${report}; ${elapsedMs} ms in all)`);
     }
     const timing = { elapsedMs, players: players.map(({ sessionId }, index) => ({ sessionId, elapsedMs: ended[index]!.elapsedMs })) };
-    const snapshots = await Promise.all(states.map((state) => this.#inspect(state, signal)));
+    const snapshots = await Promise.all(states.map(async (state, index) => withTrials(await this.#inspect(state, signal), reports[index]!)));
     return { snapshots, timing, ...(samples.length ? { samples: taken } : {}) };
   }
 
@@ -411,7 +569,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
     return result?.available === true ? { available: true, state: result.state } : { available: false };
   }
 
-  async #runAction(state: PlaytestSession, action: PlaytestAction, signal?: AbortSignal): Promise<void> {
+  async #runAction(state: PlaytestSession, action: Exclude<PlaytestAction, PlaytestTrialAction>, signal?: AbortSignal): Promise<void> {
     const debuggerApi = state.window.webContents.debugger;
     switch (action.type) {
       case "click": {
@@ -587,6 +745,20 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
     this.onWatchStateChange?.(state);
     return state;
   }
+}
+
+const NO_MOMENTS = "Moments need the game to define window.__OHMYGAME_STATE__ and window.__OHMYGAME_RESTORE__";
+
+function isTrialAction(action: PlaytestAction): action is PlaytestTrialAction {
+  return actionTrial(action.type) !== undefined;
+}
+
+function withTrials(snapshot: PlaytestSnapshot, report: PlaytestTrialReport): PlaytestSnapshot {
+  return Object.keys(report).length ? { ...snapshot, trials: { ...snapshot.trials, ...report } } : snapshot;
+}
+
+function checkedMilliseconds(action: string, value: number, max: number): void {
+  if (!Number.isInteger(value) || value < 0 || value > max) throw new Error(`${action} takes 0 to ${max} milliseconds`);
 }
 
 function recordingId(sessionId: string): string {

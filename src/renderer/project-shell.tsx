@@ -1,9 +1,12 @@
 import type { GameTuningState } from "../shared/game-tuning.js";
 import { HOOK_FILES_MAX } from "../shared/plugin-hooks.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
+import { PROJECT_PLUGINS_DIRECTORY } from "../shared/project-layout.js";
 import {
   Play,
+  Pencil,
   Plug,
+  Widget,
   ArrowLeft,
   Download,
   FolderOpen,
@@ -109,6 +112,7 @@ import {
 } from "./api.js";
 import { PluginLogDialog } from "./plugin-log.js";
 import { ProjectPluginsSheet } from "./project-plugins-sheet.js";
+import { NewProjectPanelDialog } from "./new-project-panel.js";
 import { ProjectSettings, type ProjectSettingsSlot, type ProjectSettingsTab } from "./project-settings.js";
 import { AgentTimeline } from "./agent-timeline.js";
 import type { TurnChangesControls } from "./turn-changes.js";
@@ -545,6 +549,9 @@ export function ProjectShell({
   const [agentPanelsRevision, setAgentPanelsRevision] = useState(0);
   const [agentPanelMessage, setAgentPanelMessage] = useState<{ panelId: string; payload: unknown; seq: number }>();
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [newPanelOpen, setNewPanelOpen] = useState(false);
+  // A panel made from the project menu or its Plugins sheet, shown once its plugin has loaded.
+  const [madePanel, setMadePanel] = useState<{ projectId: string; panel: PanelId }>();
   const [playSlot, setPlaySlot] = useState<HTMLSpanElement | null>(null);
   // The project's settings, on this tab while they are open. A game shows its own tab through the slot.
   const [settingsTab, setSettingsTab] = useState<ProjectSettingsTab>();
@@ -1493,9 +1500,13 @@ export function ProjectShell({
       const outcome = await runProjectPluginCommand(command);
       for (const listener of pluginToolbarRuns) listener({ command: command.id, ...outcome });
     }} />;
-    // A plugin the project made for itself can become a plugin for every project.
+    // A plugin the project made for itself can be changed by its agent, and can become a plugin for every project.
+    const askAgent = () => requestPrompt(`Change this project's "${panel.title}" panel, from its own plugin ${panel.plugin} in ${PROJECT_PLUGINS_DIRECTORY}/${panel.plugin}/. Read project_guide({ topic: "plugins" }) first. What to change: `);
     if (!panel.plugin.startsWith("project/")) return toolbar;
     return <>
+      <PanelTool id="ask-agent" menu={[{ label: t("projectPlugins.askAgent"), icon: <Pencil size="sm" />, onSelect: askAgent }]}>
+        <IconButton size="sm" label={t("projectPlugins.askAgent")} onClick={askAgent}><Pencil size="sm" /></IconButton>
+      </PanelTool>
       <PanelTool id="make-shared" menu={[{ label: t("projectPlugins.makeShared"), icon: <Package size="sm" />, onSelect: () => void makeSharedPlugin(panel.plugin) }]}>
         <IconButton size="sm" label={t("projectPlugins.makeShared")} onClick={() => void makeSharedPlugin(panel.plugin)}><Package size="sm" /></IconButton>
       </PanelTool>
@@ -1515,11 +1526,22 @@ export function ProjectShell({
       makingPlugin.current = false;
     }
   }
+  // A panel just made opens in the center once the project's plugins list it.
+  // One in a project from elsewhere waits for its first Play or message, as its plugins do.
+  useEffect(() => {
+    if (!madePanel) return;
+    if (madePanel.projectId !== state.project?.id) setMadePanel(undefined);
+    else if (pluginPanels.has(madePanel.panel)) {
+      setMadePanel(undefined);
+      revealPanel(madePanel.panel);
+    }
+  }, [madePanel, plugins.panels, state.project?.id]);
   // Web projects add a tab of their own to the project's settings.
   const workspaceSettingsTab = project && coding && project.pluginType?.preview !== "native" && isWebRuntimeProjectType(project.type) ? t("projectSettings.tab.preview") : undefined;
   const projectMenu: MenuEntry[] = [
     { label: t("projectShell.settings"), icon: <Settings size="sm" />, disabled: !project, onSelect: () => setSettingsTab("general") },
     { label: t("projectPlugins.menu"), icon: <Plug size="sm" />, disabled: !project, onSelect: () => setPluginsOpen(true) },
+    { label: t("projectPlugins.newPanel"), icon: <Widget size="sm" />, disabled: !project, onSelect: () => setNewPanelOpen(true) },
     "separator",
     ...(openProjectFile && project ? [{ label: t("projectCard.openFolder"), icon: <FolderOpen size="sm" />, onSelect: () => {
       void openProjectFile(project.id, ".", "default").catch((cause: unknown) => dispatch({ type: "notice", message: errorMessage(cause) }));
@@ -1898,7 +1920,12 @@ export function ProjectShell({
     {project && settingsTab ? <ProjectSettings project={project} initialTab={settingsTab} workspaceTab={workspaceSettingsTab} workspaceRef={setSettingsNode} busy={settingsBusy}
       onRename={(name) => void renameTo(name)} onClose={closeSettings} /> : null}
     {project ? <ProjectPluginsSheet projectId={project.id} open={pluginsOpen} busy={agentBusy} onClose={() => setPluginsOpen(false)} onChanged={() => setCapabilitiesRevision((value) => value + 1)}
-      onUndone={() => setWorkspaceRevision((value) => value + 1)} onOpenPlugins={() => onNavigate("plugins")} /> : null}
+      onUndone={() => setWorkspaceRevision((value) => value + 1)} onOpenPlugins={() => onNavigate("plugins")} onNewPanel={() => setNewPanelOpen(true)} /> : null}
+    {project ? <NewProjectPanelDialog projectId={project.id} open={newPanelOpen} busy={agentBusy} onClose={() => setNewPanelOpen(false)} onCreated={(made) => {
+      setMadePanel({ projectId: project.id, panel: pluginPanelId({ plugin: made.id, id: made.panel }) });
+      setCapabilitiesRevision((value) => value + 1);
+      requestPrompt(made.prompt);
+    }} /> : null}
     <ProjectFrame
       rail={workspace ? workspace.rail(railConversations) : <ProjectRail projectId={projectId} project={project} onNavigate={onNavigate} onLeave={leave} conversations={railConversations} />}
       top={workspace ? <span className="project-top-slot" ref={setWorkspaceTop} /> : <ProjectTop name={project?.name ?? ""} menu={projectMenu}>

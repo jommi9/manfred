@@ -237,6 +237,8 @@ describe("combined media migration preflight", () => {
         "--conditions=ohmygame-source",
         "--import",
         "tsx",
+        // tsx uses an API Node 26 deprecates; any other output still fails.
+        "--disable-warning=DEP0205",
         "scripts/inspect-media-migrations.ts",
         ...args,
       ]);

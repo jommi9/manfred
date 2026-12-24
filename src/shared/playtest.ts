@@ -1,5 +1,6 @@
 import type { ProjectType } from "./contracts.js";
 import type { GameRecordingSaved } from "./game-recording.js";
+import type { PlaytestTrialAction, PlaytestTrialReport } from "./playtest-trials.js";
 
 export interface PlaytestViewport {
   width: number;
@@ -90,7 +91,8 @@ export type PlaytestAction =
   | { type: "wait"; milliseconds: number }
   | { type: "resize"; viewport: PlaytestViewport }
   | { type: "bridge"; method: "reset" }
-  | { type: "bridge"; method: "setSeed" | "step"; value: number };
+  | { type: "bridge"; method: "setSeed" | "step"; value: number }
+  | PlaytestTrialAction;
 
 export interface PlaytestElement {
   index: number;
@@ -145,6 +147,8 @@ export interface PlaytestSnapshot extends GameUseSnapshot {
   text?: string;
   logs: PlaytestLog[];
   failedRequests: PlaytestFailedRequest[];
+  /** From abilities on trial, for a session that uses one. */
+  trials?: PlaytestTrialReport;
 }
 
 export interface PlaytestCapture {
@@ -216,6 +220,8 @@ export type PlaytestRequest =
     viewport?: PlaytestViewport;
     /** The web runtime: lets `network` take the session off and on line, connections it has open included. */
     networkControl?: boolean;
+    /** On trial, the web runtime: the game runs only while an act does. */
+    freeze?: boolean;
   }
   | { operation: "inspect"; sessionId: string }
   | { operation: "act"; sessionId: string; actions: PlaytestAction[] }

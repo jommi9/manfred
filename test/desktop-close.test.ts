@@ -37,6 +37,7 @@ vi.mock("electron", () => ({
     whenReady: async () => {}, getPath: () => "/tmp/ohmygame-close-test", getVersion: () => "0.0.0",
     isReady: () => true, quit: host.quit, relaunch: host.relaunch, exit: vi.fn(),
     setAppUserModelId: vi.fn(), setBadgeCount: vi.fn(), getFileIcon: host.getFileIcon,
+    commandLine: { appendSwitch: vi.fn(), getSwitchValue: () => "" },
   },
   Tray: class {
     constructor() { host.trayDestroyed = false; }

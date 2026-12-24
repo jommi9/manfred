@@ -78,7 +78,7 @@ describe("PluginAddDialog", () => {
       await refuse("needs-app-update");
       expect(dialog().textContent).toContain("needs a newer version");
       expect(dialog().textContent).not.toContain("Refused in English.");
-      await act(async () => button("Update OhMyGame").click());
+      await act(async () => button("Update Manfred").click());
       expect(window.location.hash).toContain("about");
       expect(onClose).toHaveBeenCalled();
     });
@@ -86,16 +86,16 @@ describe("PluginAddDialog", () => {
     it("only says so where it can't, or when updating the app wouldn't help", async () => {
       await refuse("needs-app-update");
       expect(dialog().textContent).toContain("needs a newer version");
-      expect(button("Update OhMyGame")).toBeUndefined();
+      expect(button("Update Manfred")).toBeUndefined();
 
       (window as { ohMyGameDesktop?: unknown }).ohMyGameDesktop = { updates: {} };
       await refuse("needs-plugin-update");
       expect(dialog().textContent).toContain("Its author needs to update it");
-      expect(button("Update OhMyGame")).toBeUndefined();
+      expect(button("Update Manfred")).toBeUndefined();
 
       await refuse(undefined, "Nothing there.");
       expect(dialog().textContent).toContain("Nothing there.");
-      expect(button("Update OhMyGame")).toBeUndefined();
+      expect(button("Update Manfred")).toBeUndefined();
     });
   });
 

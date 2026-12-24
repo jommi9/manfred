@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ProjectPluginItem, ProjectPluginsView } from "../shared/plugins.js";
 import { deleteProjectPluginCopy, forkProjectPlugin, getProjectPlugins, setProjectPlugin } from "./api.js";
 import { t } from "./i18n.js";
-import { ArrowLeft, History, MoreHorizontal } from "./icons.js";
+import { ArrowLeft, History, MoreHorizontal, Widget } from "./icons.js";
 import { PluginIcon } from "./plugin-icons.js";
 import { PluginChanges } from "./project-plugin-contributions.js";
 import { Alert, Badge, Button, DropdownMenu, IconButton, Select, Sheet, Skeleton, Switch, type MenuEntry } from "./ui/index.js";
@@ -10,7 +10,7 @@ import { Alert, Badge, Button, DropdownMenu, IconButton, Select, Sheet, Skeleton
 // A project's plugins: every one that suits it, each on or off here. Those on
 // in every project start on; the project's `ohmygame.json` keeps only what
 // differs from that. Its Change history lists what the plugins changed, to undo.
-export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged, onUndone, onOpenPlugins }: {
+export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged, onUndone, onOpenPlugins, onNewPanel }: {
   projectId: string;
   open: boolean;
   /** An agent is working in the project; its plugins wait until it is done. */
@@ -21,6 +21,8 @@ export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged,
   /** A plugin's change to the project's files was undone. */
   onUndone?: () => void;
   onOpenPlugins?: () => void;
+  /** Makes a new panel for this project, which the sheet closes for. */
+  onNewPanel?: () => void;
 }) {
   const [history, setHistory] = useState(false);
   const [view, setView] = useState<ProjectPluginsView>();
@@ -65,8 +67,10 @@ export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged,
       setPending(undefined);
     }
   }
-  // A `project/` plugin is the project's own, with no installed one to go back to.
-  const copyActions = (plugin: ProjectPluginItem): MenuEntry[] => plugin.id.startsWith("project/") ? [] : plugin.copy ? [
+  // A `project/` plugin is the project's own, with no installed one to go back to: it can only be deleted.
+  const copyActions = (plugin: ProjectPluginItem): MenuEntry[] => isOwn(plugin) ? plugin.copy ? [
+    { label: t("projectPlugins.deleteOwn"), description: t("projectPlugins.deleteOwnHint"), danger: true, onSelect: () => void copy(plugin, "delete") },
+  ] : [] : plugin.copy ? [
     ...(plugin.canCopy ? [{ label: t("projectPlugins.replaceCopy"), description: t("projectPlugins.replaceCopyHint"), onSelect: () => void copy(plugin, "fork") }] : []),
     { label: t("projectPlugins.deleteCopy"), description: t("projectPlugins.deleteCopyHint"), danger: true, onSelect: () => void copy(plugin, "delete") },
   ] : plugin.canCopy && plugin.used !== undefined ? [
@@ -86,7 +90,10 @@ export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged,
         {error ? <Alert tone="danger" title={error} /> : null}
         {busy ? <Alert title={t("projectPlugins.busy")} /> : null}
         {!view && !error ? <Skeleton height={120} /> : null}
-        <div><Button size="sm" variant="ghost" icon={<History size="sm" />} onClick={() => setHistory(true)}>{t("pluginChanges.history")}</Button></div>
+        <div className="project-plugins-actions">
+          {onNewPanel ? <Button size="sm" icon={<Widget size="sm" />} onClick={() => { onClose(); onNewPanel(); }}>{t("projectPlugins.newPanel")}</Button> : null}
+          <Button size="sm" variant="ghost" icon={<History size="sm" />} onClick={() => setHistory(true)}>{t("pluginChanges.history")}</Button>
+        </div>
         {view ? <section className="project-plugins-section" aria-label={t("projectPlugins.title")}>
           <div className="project-plugins-count">{t("projectPlugins.onCount", { count: on })}</div>
           {view.plugins.length ? view.plugins.map((plugin) => (
@@ -98,7 +105,9 @@ export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged,
                   {plugin.providesType ? <Badge tone="outline">{t("projectPlugins.providesType")}</Badge> : null}
                   {plugin.used !== undefined && plugin.everyProject && !plugin.providesType ? <Badge tone="outline">{t("projectPlugins.everyProject")}</Badge> : null}
                   {plugin.used !== undefined && plugin.detected && !plugin.providesType ? <Badge tone="outline">{t("projectPlugins.detected")}</Badge> : null}
-                  {plugin.copy ? <span title={t("projectPlugins.copyHint")}><Badge tone="outline">{t("projectPlugins.copy")}</Badge></span> : null}
+                  {plugin.copy ? isOwn(plugin)
+                    ? <span title={t("projectPlugins.ownHint")}><Badge tone="outline">{t("projectPlugins.own")}</Badge></span>
+                    : <span title={t("projectPlugins.copyHint")}><Badge tone="outline">{t("projectPlugins.copy")}</Badge></span> : null}
                 </strong>
                 {pluginDescription(plugin) ? <small>{pluginDescription(plugin)}</small> : null}
               </span>
@@ -137,6 +146,11 @@ export function ProjectPluginsSheet({ projectId, open, busy, onClose, onChanged,
       </div>}
     </Sheet>
   );
+}
+
+/** Whether the project made the plugin for itself, rather than copied an installed one. */
+function isOwn(plugin: Pick<ProjectPluginItem, "id">): boolean {
+  return plugin.id.startsWith("project/");
 }
 
 /** An older version the project uses stays; otherwise it gets the newest. */

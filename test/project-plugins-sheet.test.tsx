@@ -19,6 +19,9 @@ const api = {
   deleteProjectPluginCopy: vi.fn(async (_project: string, id: string) => {
     view = { ...view, plugins: view.plugins.map((plugin) => plugin.id === id ? { ...plugin, copy: undefined } : plugin) };
   }),
+  createProjectPanel: vi.fn(async (_project: string, panel: { title: string; purpose?: string }) => ({
+    id: "project/heat-look", panel: "main", path: ".ohmygame/plugins/project/heat-look", prompt: `Build ${panel.title}`,
+  })),
   undoProjectPluginChange: vi.fn(async (_project: string, id: string) => {
     changes = changes.map((change) => change.id === id ? { ...change, undone: true } : change);
   }),
@@ -29,6 +32,7 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async () => ({
 }));
 const { ProjectPluginsSheet } = await import("../src/renderer/project-plugins-sheet.js");
 const { PluginChanges } = await import("../src/renderer/project-plugin-contributions.js");
+const { NewProjectPanelDialog } = await import("../src/renderer/new-project-panel.js");
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -173,10 +177,16 @@ it("only offers to delete a copy whose plugin isn't installed", async () => {
   expect(document.querySelector('button[aria-label="Actions for Godot"]')).toBeNull();
 });
 
-it("offers nothing to replace or delete for the project's own plugin", async () => {
+it("only offers to delete the project's own plugin, which replaces no installed one", async () => {
   view.plugins[2] = { ...view.plugins[2]!, id: "project/tiles", copy: true, used: "0.1.0", status: "active", consented: true };
   await act(async () => root.render(<ProjectPluginsSheet projectId="p1" open busy={false} onClose={() => {}} />));
-  expect(document.querySelector('button[aria-label="Actions for Tiles"]')).toBeNull();
+  expect(document.querySelector(".project-plugins-section")?.textContent).toContain("Made here");
+  expect(document.querySelector(".project-plugins-section")?.textContent).not.toContain("Project copy");
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Actions for Tiles"]')!.click());
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(items.map((item) => item.querySelector(".ui-menu-label")?.firstChild?.textContent)).toEqual(["Delete from project"]);
+  await act(async () => items[0]!.click());
+  expect(api.deleteProjectPluginCopy).toHaveBeenCalledWith("p1", "project/tiles");
 });
 
 it("waits for the agent before changing plugins", async () => {
@@ -219,4 +229,36 @@ it("says when a plugin change isn't recorded yet, and when it was recorded late"
   // The unrecorded one has no file count and no Undo; the late one has both.
   expect(document.body.textContent).not.toContain("0 files");
   expect([...document.querySelectorAll("button")].filter((button) => button.textContent === "Undo")).toHaveLength(1);
+});
+
+it("starts a new panel from the sheet, and makes it from a name and what it should do", async () => {
+  const onClose = vi.fn();
+  const onNewPanel = vi.fn();
+  await act(async () => root.render(<ProjectPluginsSheet projectId="p1" open busy={false} onClose={onClose} onNewPanel={onNewPanel} />));
+  await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "New panel…")!.click());
+  expect(onClose).toHaveBeenCalled();
+  expect(onNewPanel).toHaveBeenCalled();
+
+  const onCreated = vi.fn();
+  const closed = vi.fn();
+  await act(async () => root.render(<NewProjectPanelDialog projectId="p1" open busy={false} onClose={closed} onCreated={onCreated} />));
+  const make = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Make panel")!;
+  // A name is needed; what it should do isn't.
+  expect(make().disabled).toBe(true);
+  const type = (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => type(document.querySelector<HTMLInputElement>(".new-project-panel input")!, " Heat look "));
+  await act(async () => type(document.querySelector<HTMLTextAreaElement>(".new-project-panel textarea")!, "Tune the skin's heat."));
+  await act(async () => make().click());
+  expect(api.createProjectPanel).toHaveBeenCalledWith("p1", { title: "Heat look", purpose: "Tune the skin's heat." });
+  expect(closed).toHaveBeenCalled();
+  expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: "project/heat-look", panel: "main", prompt: "Build Heat look" }));
+
+  // While the agent works, it waits.
+  await act(async () => root.render(<NewProjectPanelDialog projectId="p1" open busy onClose={closed} onCreated={onCreated} />));
+  await act(async () => type(document.querySelector<HTMLInputElement>(".new-project-panel input")!, "Other"));
+  expect(make().disabled).toBe(true);
+  expect(document.body.textContent).toContain("Plugins change after the agent finishes.");
 });

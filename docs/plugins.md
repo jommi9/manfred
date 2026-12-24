@@ -1158,6 +1158,33 @@ allow. Errors a page of a plugin the project carries doesn't catch go to
 A copy of an installed plugin also writes them to the plugin's log; a
 `project/<name>` plugin has no plugin log.
 
+A person can start one without asking the agent first: **New panel…**, in
+the project menu and at the top of the project's Plugins sheet, asks for a
+name and what the panel should do (`src/renderer/new-project-panel.tsx`).
+`POST /projects/:id/plugins/project` with `{ title, purpose? }` writes the
+smallest package that works (`src/daemon/project-plugin-scaffold.ts`) at
+the first `project/<name>` with no folder yet and no entry in
+`ohmygame.json`, its name the title's letters and digits:
+a manifest with one `center` panel, `main`, and a `project.menu` command that
+opens it, and `ui/panel.html` with `ui/panel.js`, which calls `connect()`
+from `/_ohmygame/plugin-ui.js`. It asks for no capabilities. It runs as a
+plugin change that Change history can undo and waits for the agent like
+the others. The reply has `{ id, panel, path, prompt }`: the app opens the
+panel in the center once the project lists it, and puts `prompt` in the
+chat's composer, in English, for the person to send. It asks the agent to
+read `project_guide({ topic: "plugins" })` and build the panel out, or to
+ask what it should do when the person didn't say. The manifest's
+`description` keeps the first 300 characters of what the person wrote, and
+the request all of it. In a project from
+elsewhere the panel shows after the first Play or message, as its other
+plugins do.
+
+In the Plugins sheet a `project/<name>` plugin is marked **Made here**, and
+its menu offers **Delete from project** (`DELETE` on the `fork` route), which
+Change history can undo. In its panel's toolbar, **Ask the agent to change
+this panel** starts a request in the composer that names the plugin and its
+folder, for the person to finish.
+
 **Make into a plugin for every project**, in the toolbar of a `project/<name>`
 plugin's panel, starts a Plugin Builder workspace from it (`POST
 /projects/:id/plugins/project/:name/builder`,

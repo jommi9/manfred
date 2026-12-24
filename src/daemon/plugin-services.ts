@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { CANVAS_PRESET_MAX_BYTES, canvasPresetIssue, pluginParamViews, type CanvasPresetBoard } from "../shared/canvas-plugin-nodes.js";
 import { migrateLegacyAudioNodes } from "../shared/audio-legacy.js";
 import { watch, type FSWatcher } from "node:fs";
-import { cp, lstat, mkdir, readFile, readdir, rename, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { readPluginPresetPreview } from "./plugin-icons.js";
 import type {
@@ -14,7 +14,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { Check, Errors } from "typebox/value";
-import { agentToolName, configReferences, fillConfigReferences, isAppWidePlugin, isPluginId, mcpServerSyntaxIssue, PERSONAL_PUBLISHER, mcpUrlIssue, OHMYGAME_PUBLISHER, RESERVED_PUBLISHERS, PLUGIN_DATA_ENV, pluginApiIssue, type PluginManifestV2 } from "../shared/plugin-manifest.js";
+import { agentToolName, configReferences, fillConfigReferences, isAppWidePlugin, isPluginId, mcpServerSyntaxIssue, PERSONAL_PUBLISHER, PROJECT_PUBLISHER, mcpUrlIssue, OHMYGAME_PUBLISHER, RESERVED_PUBLISHERS, PLUGIN_DATA_ENV, pluginApiIssue, type PluginManifestV2 } from "../shared/plugin-manifest.js";
 import { isNewerPluginVersion, isOfficialRepository, type McpServerDefinition, type PluginLogView, type PluginOrigin, type PluginUninstallPreview, type ProjectPluginCanvas, type ProjectPluginPreview, type PluginMcpResult, type ProjectPreviewDevice, type StorePlugin } from "../shared/plugins.js";
 import { compileInputMap } from "../shared/preview-input.js";
 import type { PluginUiCapabilities } from "../shared/plugin-ui-protocol.js";
@@ -23,6 +23,7 @@ import type { PluginBrowserShortcut } from "../shared/browser.js";
 import { PROJECT_FILE_NAME, projectTypePlugin } from "../shared/project-file.js";
 import { PROJECT_PLUGINS_DIRECTORY } from "../shared/project-layout.js";
 import { readProjectPlugins, type ProjectPluginPackages } from "./project-plugin-index.js";
+import { NEW_PANEL_ID, projectPanelFiles, projectPanelName, type NewProjectPanel } from "./project-plugin-scaffold.js";
 import { appWidePluginSuits } from "../shared/project-runtime.js";
 import {
   ExtensionHosts,
@@ -49,6 +50,7 @@ import {
   PluginGrants,
   projectFolderKey,
   projectSkills,
+  readProjectFile,
   resolveProjectPlugins,
   setProjectPlugin,
   type PluginScope,
@@ -542,6 +544,53 @@ export class PluginServices {
     await cp(entry.root, target, { recursive: true, verbatimSymlinks: true });
     await this.#copiesChanged(folder);
     return { path: relative, version: entry.version };
+  }
+
+  /**
+   * The `project/<name>` id a new panel called `title` gets in the project in
+   * a folder: the first with no folder yet that `ohmygame.json` doesn't name
+   * either, so one turned off there earlier doesn't leave the new panel off.
+   */
+  async newProjectPanelId(folder: string, title: string): Promise<string> {
+    const base = path.join(folder, ...PROJECT_PLUGINS_DIRECTORY.split("/"), PROJECT_PUBLISHER);
+    const file = await readProjectFile(folder).catch(() => undefined);
+    const taken = new Set([
+      // Some disks don't tell `Heat-Look` from `heat-look`.
+      ...(await readdir(base).catch(() => [])).map((name) => name.toLowerCase()),
+      ...Object.keys((file?.ok && file.file.plugins) || {}).filter((id) => id.startsWith(`${PROJECT_PUBLISHER}/`)).map((id) => id.slice(id.indexOf("/") + 1)),
+    ]);
+    return `${PROJECT_PUBLISHER}/${projectPanelName(title, (name) => taken.has(name))}`;
+  }
+
+  /**
+   * Writes a new plugin the project in a folder makes for itself, `id` (a
+   * `project/<name>`), with one center panel and a project menu command that
+   * opens it. Refused when its folder is there already.
+   */
+  async newProjectPanel(folder: string, id: string, panel: NewProjectPanel): Promise<{ path: string; panel: string }> {
+    await this.ready();
+    if (!isPluginId(id) || !id.startsWith(`${PROJECT_PUBLISHER}/`)) throw new Error(`Not a project's own plugin id: ${id}`);
+    const target = await copyFolder(folder, id);
+    await mkdir(path.dirname(target), { recursive: true });
+    // Not recursive, so a folder made since the id was chosen is never written over.
+    await mkdir(target).catch((cause: NodeJS.ErrnoException) => {
+      throw cause.code === "EEXIST" ? new Error(`The project already has ${id}`) : cause;
+    });
+    try {
+      for (const [file, text] of Object.entries(projectPanelFiles(id, panel))) {
+        const written = path.join(target, ...file.split("/"));
+        await mkdir(path.dirname(written), { recursive: true });
+        await writeFile(written, text);
+      }
+      const written = await indexPluginPackage(target, { project: true });
+      if (!written.ok) throw new Error(`The new panel can't be used: ${written.issues[0]?.message ?? id}`);
+    } catch (cause) {
+      // Half a package would show as a broken plugin and keep the name.
+      await rm(target, { recursive: true, force: true }).catch(() => {});
+      throw cause;
+    }
+    await this.#copiesChanged(folder);
+    return { path: `${PROJECT_PLUGINS_DIRECTORY}/${id}`, panel: NEW_PANEL_ID };
   }
 
   /** Deletes a project's copy of a plugin, so it goes back to the installed one. */

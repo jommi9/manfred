@@ -157,7 +157,7 @@ describe("Plugin Builder", () => {
     await services.installPersonal(root, { consent: false });
     const entry = services.index.get(ID)!;
     const into = path.join(directory, "exports");
-    await expect(exportPlugin(entry, "personal", into)).rejects.toThrow("kept for OhMyGame");
+    await expect(exportPlugin(entry, "personal", into)).rejects.toThrow("kept for Manfred");
     const folder = await exportPlugin(entry, "acme", into);
     const name = ID.slice("personal/".length);
     expect(folder).toBe(path.join(into, name));

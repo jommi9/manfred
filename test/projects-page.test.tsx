@@ -144,9 +144,9 @@ describe("Projects page", () => {
   it("asks before removing a project, says it deletes its files outside the desktop app, and reloads the list", async () => {
     await render();
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Project actions for Garden Keepers"]')!.click());
-    await act(async () => button("Remove from OhMyGame").click());
+    await act(async () => button("Remove from Manfred").click());
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("Remove “Garden Keepers” from OhMyGame?");
+    expect(dialog.textContent).toContain("Remove “Garden Keepers” from Manfred?");
     expect(dialog.textContent).toContain("Its files will be deleted permanently.");
     listProjects.mockResolvedValue(PROJECTS.filter(({ id }) => id !== "garden"));
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => item.textContent === "Delete")!.click());
@@ -179,7 +179,7 @@ describe("Projects page", () => {
     listProjects.mockResolvedValue(PROJECTS.filter(({ id }) => id !== "arcade"));
     await act(async () => button("Remove").click());
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("Remove 2 projects from OhMyGame?");
+    expect(dialog.textContent).toContain("Remove 2 projects from Manfred?");
     expect(dialog.textContent).toContain("2 projects' files will be deleted permanently.");
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => item.textContent === "Delete")!.click());
     expect(deleteProject.mock.calls.map(([id]) => id)).toEqual(["arcade", "forest"]);
@@ -205,7 +205,7 @@ describe("Projects page", () => {
     try {
       await render();
       await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Project actions for Garden Keepers"]')!.click());
-      await act(async () => button("Remove from OhMyGame").click());
+      await act(async () => button("Remove from Manfred").click());
       expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Its files go to the Trash");
       expect([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].map((item) => item.textContent)).toContain("Remove");
     } finally {

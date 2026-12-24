@@ -22,6 +22,17 @@ import {
   type PlaytestStateSample,
   type PlaytestTogetherTiming,
 } from "../shared/playtest.js";
+import {
+  actionTrial,
+  HOLD_MAX_KEYS,
+  HOLD_MAX_MS,
+  PLAY_UNTIL_MAX_CONDITIONS,
+  PLAY_UNTIL_MAX_MS,
+  PLAYTEST_TRIALS,
+  type PlaytestTrial,
+  type PlayUntilCondition,
+} from "../shared/playtest-trials.js";
+import type { PlaytestTrials } from "./playtest-trials.js";
 
 const viewportSchema = Type.Object({
   width: Type.Integer({ minimum: 240, maximum: 4096 }),
@@ -75,7 +86,45 @@ const inputActions = [
   Type.Object({ type: Type.Literal("resize"), viewport: viewportSchema }, { additionalProperties: false }),
 ] as const;
 
-const actionSchema = Type.Union([...inputActions, resetBridgeAction, valueBridgeAction]);
+const stableActionSchema = Type.Union([...inputActions, resetBridgeAction, valueBridgeAction]);
+
+const pointSchema = Type.Object({ x: Type.Number({ minimum: 0, maximum: 8192 }), y: Type.Number({ minimum: 0, maximum: 8192 }) }, { additionalProperties: false });
+const keysSchema = Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 1, maxItems: HOLD_MAX_KEYS, description: "Keys held down together, such as w and d" });
+const comparedValue = Type.Union([Type.String({ maxLength: 300 }), Type.Number(), Type.Boolean()]);
+
+/** Abilities on trial, for the agent on the web runtime only: plugins can't come to rely on them. */
+const trialActions = [
+  Type.Object({
+    type: Type.Literal("hold"),
+    keys: Type.Optional(keysSchema),
+    drag: Type.Optional(Type.Object({ from: pointSchema, to: pointSchema }, { additionalProperties: false, description: "Drags the mouse with the left button down, over the same time" })),
+    milliseconds: Type.Integer({ minimum: 0, maximum: HOLD_MAX_MS }),
+  }, { additionalProperties: false, description: "On trial: hold several keys at once, drag the mouse, or both" }),
+  Type.Object({ type: Type.Literal("saveMoment"), name: Type.String({ pattern: "^[a-z0-9][a-z0-9-]{0,39}$" }) }, { additionalProperties: false, description: "On trial: keep the game's state in the project under this name, for later playtests too" }),
+  Type.Object({ type: Type.Literal("goToMoment"), name: Type.String({ pattern: "^(note:[0-9a-z-]{1,40}|[a-z0-9][a-z0-9-]{0,39})$" }) }, { additionalProperties: false, description: "On trial: put the game back in a saved state, or in a playtest note's as note:<id>" }),
+  Type.Object({
+    type: Type.Literal("playUntil"),
+    milliseconds: Type.Integer({ minimum: 0, maximum: PLAY_UNTIL_MAX_MS, description: "The longest to wait" }),
+    when: Type.Optional(Type.Array(Type.Object({
+      text: Type.Optional(Type.String({ minLength: 1, maxLength: 300, description: "This text is on the page" })),
+      state: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: "A path into the game's state, such as player.pos.1; add exactly one of equals, not, above, below and stillFor" })),
+      equals: Type.Optional(comparedValue),
+      not: Type.Optional(comparedValue),
+      above: Type.Optional(Type.Number()),
+      below: Type.Optional(Type.Number()),
+      stillFor: Type.Optional(Type.Integer({ minimum: 100, maximum: PLAY_UNTIL_MAX_MS, description: "The value hasn't changed for this many milliseconds, such as a stuck player's position" })),
+    }, { additionalProperties: false }), { minItems: 1, maxItems: PLAY_UNTIL_MAX_CONDITIONS, description: "Stops at the first of these; it always stops at a new console error" })),
+    keys: Type.Optional(keysSchema),
+  }, { additionalProperties: false, description: "On trial: let the game run, holding keys if given, until something happens" }),
+] as const;
+
+const actionSchema = Type.Union([...inputActions, resetBridgeAction, valueBridgeAction, ...trialActions]);
+
+const verdictsSchema = Type.Array(Type.Object({
+  trial: Type.Union(PLAYTEST_TRIALS.map((trial) => Type.Literal(trial)) as [ReturnType<typeof Type.Literal<PlaytestTrial>>]),
+  useful: Type.Boolean({ description: "Whether it got you something the ordinary actions would not have, or got it in fewer calls" }),
+  why: Type.String({ minLength: 1, maxLength: 500, description: "What it did or didn't do for this playtest, in a sentence" }),
+}, { additionalProperties: false }), { minItems: 1, maxItems: PLAYTEST_TRIALS.length, description: "For close: whether each ability on trial that this session used helped. Say so when it didn't" });
 
 /** Every operation but captureFrame, which only a plugin's runtime has: the web runtime's tool as before. */
 const WEB_OPERATIONS = GAME_USE_OPERATIONS.filter((operation) => operation !== "captureFrame");
@@ -90,18 +139,20 @@ const fullParameters = Type.Object({
   players: Type.Optional(Type.Array(Type.Object({ sessionId: Type.String(), actions: Type.Array(actionSchema) }))),
   samples: Type.Optional(Type.Array(Type.Integer())),
   frame: Type.Optional(Type.Integer()),
+  freeze: Type.Optional(Type.Boolean()),
+  verdicts: Type.Optional(verdictsSchema),
 });
 type GameUseToolInput = typeof fullParameters;
 
-const parameters = gameUseParameters(actionSchema, WEB_OPERATIONS, { path: true });
+const parameters = gameUseParameters(actionSchema, WEB_OPERATIONS, { path: true, trials: true });
 
 /** What an outside agent's catalog lists: every operation any runtime has, checked again when called. */
-const catalogParameters = gameUseParameters(actionSchema, GAME_USE_OPERATIONS, { path: true, frame: MAX_CAPTURE_FRAME });
+const catalogParameters = gameUseParameters(actionSchema, GAME_USE_OPERATIONS, { path: true, frame: MAX_CAPTURE_FRAME, trials: true });
 
 function gameUseParameters(
   action: TSchema,
   operations: readonly GameUseOperation[],
-  { path, frame }: { path?: boolean; frame?: number } = {},
+  { path, frame, trials }: { path?: boolean; frame?: number; trials?: boolean } = {},
 ): GameUseToolInput {
   return Type.Object({
     operation: Type.Union(operations.map((operation) => Type.Literal(operation))),
@@ -124,6 +175,10 @@ function gameUseParameters(
       })),
     } : {}),
     ...(frame ? { frame: Type.Optional(Type.Integer({ minimum: 1, maximum: frame, description: "The frame captureFrame runs the game to from its start; required for captureFrame" })) } : {}),
+    ...(trials ? {
+      freeze: Type.Optional(Type.Boolean({ description: "On trial, for open: the game stands still between your calls and runs only while an act does, so nothing happens while you think" })),
+      verdicts: Type.Optional(verdictsSchema),
+    } : {}),
   }, { additionalProperties: false }) as unknown as GameUseToolInput;
 }
 
@@ -150,15 +205,36 @@ export function createGameUseTool(
   {
     catalog = false,
     maxFrame,
+    trials,
   }: {
     /** List every operation any runtime has, as an outside agent's catalog does. */
     catalog?: boolean;
     /** The highest frame a plugin's captureFrame takes. */
     maxFrame?: number;
+    /** Records how abilities on trial do, and keeps the moments they save. */
+    trials?: PlaytestTrials;
   } = {},
 ): ToolDefinition<GameUseToolInput> {
   const plugin = driver.capabilities.runtime === "plugin";
   const frames = plugin && supportsGameUseOperation(driver.capabilities, "captureFrame");
+  /** Sessions already asked once whether the abilities they used helped. */
+  const asked = new Set<string>();
+  /** Runs a request that uses abilities on trial, and records them and how they failed. */
+  const onTrial = async <Result>(used: { session?: string; trials: PlaytestTrial[] }[], run: () => Promise<Result>): Promise<Result> => {
+    const entries = (session?: string) => used.flatMap((use) => {
+      const id = use.session ?? session;
+      return id ? [...new Set(use.trials)].map((trial) => ({ session: id, trial })) : [];
+    });
+    try {
+      const result = await run();
+      await trials?.record(entries(openedSession(result)).map((entry) => ({ ...entry, event: "used" })));
+      return result;
+    } catch (cause) {
+      const why = cause instanceof Error ? cause.message : String(cause);
+      if (!signalled(cause)) await trials?.record(entries("not opened").map((entry) => ({ ...entry, event: "failed", why })));
+      throw cause;
+    }
+  };
   return defineTool<GameUseToolInput, unknown>({
     name: "game_use",
     label: "Game Use",
@@ -179,6 +255,7 @@ export function createGameUseTool(
           "Batch adjacent input and wait steps into one act call; open and act already return fresh state, so inspect only when a separate refresh is needed",
           "For a multiplayer game, open one session per player: each is a separate browser and so a separate guest. Use actTogether to give several players input at the same time, such as moving toward each other, and samples to compare every player's game state while they move; act moves one player while the others wait",
           "Capture screenshots for Canvas or WebGL verification and close playtest sessions when finished",
+          "Some of game_use is on trial: freeze on open, and the actions hold, saveMoment, goToMoment and playUntil. Use one where it fits, not to try it out. freeze suits a game that goes on while you think, but not multiplayer or a recording; playUntil saves looking again and again. When you close a session that used any, give a verdict for each, and say so plainly when one didn't help: they are kept or removed on that record",
           "Record video only when the person asks for a clip or a video of the game: recordStart, then act, then recordStop. A recording lasts at most 60 seconds, goes to the Library, and is not something you can watch, so use screenshots for your own verification",
         ],
     parameters: catalog ? catalogParameters : plugin ? pluginParameters(driver, maxFrame) : parameters,
@@ -200,12 +277,14 @@ export function createGameUseTool(
         const resolvedTarget = input.path
           ? withOpenPath(target, input.path)
           : target;
-        const result = await driver.request({
+        const freeze = !plugin && input.freeze === true;
+        const result = await onTrial(freeze ? [{ trials: ["freeze"] }] : [], () => driver.request({
           operation: "open",
           target: resolvedTarget,
+          ...(freeze ? { freeze } : {}),
           // A plugin's game runs at its own size unless asked for another.
           ...(input.viewport ? { viewport: input.viewport } : plugin ? {} : { viewport: { width: 1280, height: 720 } }),
-        }, signal);
+        }, signal));
         if (result.operation !== "open") throw new Error("Unexpected game use response");
         return snapshotResult(result.snapshot);
       }
@@ -235,23 +314,68 @@ export function createGameUseTool(
       }
       if (input.operation === "close") {
         const sessionId = requiredSessionId(input.operation, input.sessionId);
+        const standings = trials ? await trials.judge(sessionId, input.verdicts ?? []) : [];
+        const unjudged = await trials?.unjudged(sessionId) ?? [];
+        if (unjudged.length && !asked.has(sessionId)) {
+          // Once: a session must still close when the agent has nothing to say.
+          asked.add(sessionId);
+          throw new Error(`Not closed yet: this session used abilities on trial. Call close again with verdicts for ${unjudged.join(", ")}`);
+        }
         await driver.request({ operation: "close", sessionId }, signal);
-        return { content: [{ type: "text", text: `Closed game session ${sessionId}` }], details: undefined };
+        const record = standings.map((item) => `${item.trial} helped in ${item.useful} of ${item.judged} playtests (${item.status})`).join("; ");
+        return { content: [{ type: "text", text: `Closed game session ${sessionId}${record ? `. On trial: ${record}` : ""}` }], details: undefined };
       }
       if (input.operation === "actTogether") {
         const players = requiredPlayers(input.players).map((player) => ({ sessionId: player.sessionId, actions: supportedActions(driver, requiredActions(player.actions)) }));
-        const result = await driver.request({ operation: "actTogether", players, ...(input.samples?.length ? { samples: input.samples } : {}) }, signal);
+        const result = await onTrial(players.map((player) => ({ session: player.sessionId, trials: usedTrials(player.actions) })), async () => driver.request({
+          operation: "actTogether",
+          players: await Promise.all(players.map(async (player) => ({ ...player, actions: await withMoments(player.actions, trials) }))),
+          ...(input.samples?.length ? { samples: input.samples } : {}),
+        }, signal));
         if (result.operation !== "actTogether") throw new Error("Unexpected game use response");
+        await keepMoments(result.snapshots, trials);
         return playersResult(result.snapshots, result.timing, result.samples);
       }
       const sessionId = requiredSessionId(input.operation, input.sessionId);
+      const actions = input.operation === "inspect" ? [] : supportedActions(driver, requiredActions(input.actions));
       const result = input.operation === "inspect"
         ? await driver.request({ operation: "inspect", sessionId }, signal)
-        : await driver.request({ operation: "act", sessionId, actions: supportedActions(driver, requiredActions(input.actions)) }, signal);
+        : await onTrial([{ session: sessionId, trials: usedTrials(actions) }], async () => driver.request({ operation: "act", sessionId, actions: await withMoments(actions, trials) }, signal));
       if (result.operation !== "inspect" && result.operation !== "act") throw new Error("Unexpected game use response");
+      await keepMoments([result.snapshot], trials);
       return snapshotResult(result.snapshot);
     },
   });
+}
+
+function openedSession(result: unknown): string | undefined {
+  const opened = result as { operation?: string; snapshot?: GameUseSnapshot };
+  return opened.operation === "open" ? opened.snapshot?.sessionId : undefined;
+}
+
+/** The agent's turn was stopped, which says nothing about what it was using. */
+function signalled(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "AbortError";
+}
+
+function usedTrials(actions: PlaytestAction[]): PlaytestTrial[] {
+  return actions.flatMap((action) => actionTrial(action.type) ?? []);
+}
+
+/** Fills in the states of moments saved before this call; the session knows its own. */
+async function withMoments(actions: PlaytestAction[], trials?: PlaytestTrials): Promise<PlaytestAction[]> {
+  return Promise.all(actions.map(async (action) => {
+    if (action.type !== "goToMoment") return action;
+    const state = await trials?.moment(action.name);
+    return { type: action.type, name: action.name, ...(state === undefined ? {} : { state }) };
+  }));
+}
+
+async function keepMoments(snapshots: GameUseSnapshot[], trials?: PlaytestTrials): Promise<void> {
+  for (const snapshot of snapshots) {
+    if (!isPlaytestSnapshot(snapshot)) continue;
+    for (const { name, state } of snapshot.trials?.savedMoments ?? []) await trials?.saveMoment(name, state);
+  }
 }
 
 function captureResult(capture: PlaytestCapture) {
@@ -301,9 +425,9 @@ function withOpenPath(target: GameUseOpenTarget, path: string): GameUseOpenTarge
   return { ...target, url: previewUrl(target.url, path) };
 }
 
-const actionsSchema = Type.Array(actionSchema, { minItems: 1, maxItems: 20 });
+const actionsSchema = Type.Array(stableActionSchema, { minItems: 1, maxItems: 20 });
 
-/** Actions from outside the tool, such as a plugin's: checked like the agent's, and against what the runtime takes. */
+/** Actions from outside the tool, such as a plugin's: checked like the agent's, without those on trial, and against what the runtime takes. */
 export function checkedActions(driver: GameRuntimeAdapter, actions: unknown): PlaytestAction[] {
   if (!Check(actionsSchema, actions)) throw new Error("act takes 1 to 20 actions of the kinds game_use takes");
   return supportedActions(driver, actions as PlaytestAction[]);
@@ -316,8 +440,17 @@ function supportedActions(driver: GameRuntimeAdapter, actions: PlaytestAction[])
     if (missingInput.length > 0) throw new Error(`Game runtime does not support ${missingInput.join(" and ")} input for ${action.type}`);
     const missingObservation = required.observation.filter((capability) => !driver.capabilities.observation.includes(capability));
     if (missingObservation.length > 0) throw new Error(`Game runtime does not support ${missingObservation.join(" and ")} observation for ${action.type}`);
+    if (actionTrial(action.type) && driver.capabilities.runtime !== "web") throw new Error(`Game runtime does not support ${action.type}`);
+    if (action.type === "playUntil") for (const condition of action.when ?? []) checkedCondition(condition);
   }
   return actions;
+}
+
+function checkedCondition(condition: PlayUntilCondition): void {
+  const tests = [condition.equals, condition.not, condition.above, condition.below, condition.stillFor].filter((test) => test !== undefined).length;
+  if (condition.text !== undefined ? condition.state !== undefined || tests > 0 : condition.state === undefined || tests !== 1) {
+    throw new Error("Each playUntil condition is either text, or state with exactly one of equals, not, above, below and stillFor");
+  }
 }
 
 function actionCapabilities(action: PlaytestAction): { input: GameUseInputCapability[]; observation: GameUseObservationCapability[] } {
@@ -328,7 +461,11 @@ function actionCapabilities(action: PlaytestAction): { input: GameUseInputCapabi
     case "touch": return { input: ["touch"], observation: [] };
     case "resize": return { input: ["resize"], observation: [] };
     case "wait":
-    case "bridge": return { input: [], observation: [] };
+    case "bridge":
+    case "saveMoment":
+    case "goToMoment": return { input: [], observation: [] };
+    case "playUntil": return { input: action.keys?.length ? ["keyboard"] : [], observation: [] };
+    case "hold": return { input: [...(action.keys?.length ? ["keyboard" as const] : []), ...(action.drag ? ["pointer" as const] : [])], observation: [] };
   }
 }
 
@@ -346,7 +483,7 @@ function snapshotResult(snapshot: GameUseSnapshot) {
   return {
     // Stays in the model's context and is resent with every later request, so no indentation.
     content: [{ type: "text" as const, text: JSON.stringify(compact) }],
-    details: { playtest: snapshot },
+    details: { playtest: webTrials(snapshot) },
   };
 }
 
@@ -358,19 +495,26 @@ function playersResult(snapshots: GameUseSnapshot[], timing: PlaytestTogetherTim
   };
   return {
     content: [{ type: "text" as const, text: JSON.stringify(compact) }],
-    details: { playtests: snapshots, timing, ...(samples ? { samples } : {}) },
+    details: { playtests: snapshots.map(webTrials), timing, ...(samples ? { samples } : {}) },
   };
 }
 
 function compactSnapshot(snapshot: GameUseSnapshot) {
   const webSnapshot = isPlaytestSnapshot(snapshot) ? snapshot : undefined;
   return {
-    ...snapshot,
+    ...webTrials(snapshot),
     ...(webSnapshot ? { elements: webSnapshot.elements.slice(0, 80) } : {}),
     ...(webSnapshot ? { logs: webSnapshot.logs.slice(-30).map((log) => ({ ...log, message: log.message.slice(0, 1_000) })) } : {}),
     ...(webSnapshot ? { failedRequests: webSnapshot.failedRequests.slice(-30) } : {}),
     ...(snapshot.gameState === undefined ? {} : { gameState: boundedJson(snapshot.gameState, 20_000) }),
   };
+}
+
+/** The snapshot with saved moments by name only: their states are in the project. */
+function webTrials(snapshot: GameUseSnapshot): GameUseSnapshot {
+  if (!isPlaytestSnapshot(snapshot) || !snapshot.trials?.savedMoments) return snapshot;
+  const { savedMoments, ...rest } = snapshot.trials;
+  return { ...snapshot, trials: { ...rest, savedMoments: savedMoments.map(({ name }) => name) } } as unknown as GameUseSnapshot;
 }
 
 function isPlaytestSnapshot(snapshot: GameUseSnapshot): snapshot is PlaytestSnapshot {

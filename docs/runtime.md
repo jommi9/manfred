@@ -566,6 +566,37 @@ are not promised to match.
 Plugins with the `game` capability play the same game from their native code
 (`context.game`, see [native code](plugins.md#native-code)).
 
+### Abilities on trial
+
+Some of `game_use` is on trial: it works, but it stays only if it proves useful
+in real playtests. The agent on the Web runtime has these; plugins' `context.game`
+and plugin runtimes don't, so nothing comes to rely on them.
+
+| Trial | What it adds |
+| --- | --- |
+| `freeze` | `open` with `freeze: true`: the game stands still between calls and runs only while an `act` does. Frames, timers, `performance.now()`, `Date`, page audio and CSS animations stop; workers, media elements and the network don't. The game needs no code for it. Not for multiplayer or recordings |
+| `hold` | An action that holds up to six keys together, drags the mouse, or both, for at most 5 seconds |
+| `moments` | `saveMoment` keeps the game's state in `.ohmygame/local/moments/`, and `goToMoment` puts it back, in later playtests too, or goes to a playtest note's state as `note:<id>`. Needs [`__OHMYGAME_STATE__` and `__OHMYGAME_RESTORE__`](preview-runtime.md#going-back-to-a-moment) |
+| `playUntil` | An action that lets the game run, holding keys if given, for at most 20 seconds, until text is on the page, a value in the game's state is met or stops changing, or the console has a new error. After an error the rest of the `act` is skipped. State comes from the bridge's `snapshot`, else `__OHMYGAME_STATE__`; only the page's own, not a child frame's |
+
+Each playtest's use, failures and verdicts are appended to `playtest-trials.jsonl`
+in the app's data folder and go nowhere else. A session that used one is asked
+once, on `close`, whether each helped and why. `bun run playtest:trials` shows
+the standing: **ready to keep** after it helped in 80% of at least 5 judged
+playtests across 2 games, **consider dropping** when it helped in under half of 5.
+
+The verdicts are the agent's own, so the standing only advises and a person
+decides, after reading the reasons:
+
+- **To keep one**, take it out of `PLAYTEST_TRIALS` in
+  `src/shared/playtest-trials.ts`, move its schema in
+  `src/daemon/playtest-tools.ts` to the ordinary actions, and describe it above
+  instead of here.
+- **To drop one**, remove it from the same places, with its page script in
+  `src/desktop/playtest-trial-scripts.ts` and its case in the driver.
+
+`bun run test:playtest-trials` checks all four in a real hidden window.
+
 ### Optional game bridge
 
 Games with random, timed, or deeply nested states may expose a serializable,

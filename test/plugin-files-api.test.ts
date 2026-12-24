@@ -123,7 +123,10 @@ describe("plugin page files API", () => {
     expect((await app.inject({ method: "POST", url: `${base}/move`, payload: { from: "assets/dot.png", to: "levels/one.json" } })).statusCode).toBe(409);
     expect((await app.inject({ method: "POST", url: `${base}/move`, payload: { from: "levels", to: "levels/inner" } })).statusCode).toBe(400);
     expect((await app.inject({ method: "DELETE", url: `${base}?path=levels` })).statusCode).toBe(200);
-    expect((await app.inject({ method: "GET", url: `${base}/content?path=levels/one.json` })).statusCode).toBe(404);
+    const missing = await app.inject({ method: "GET", url: `${base}/content?path=levels/one.json` });
+    expect(missing.statusCode).toBe(404);
+    // `project_guide` tells agents a page hears this.
+    expect(missing.json()).toMatchObject({ error: "File not found" });
 
     // Each change is one the person can take back, by the plugin's name.
     const history = (await app.inject({ method: "GET", url: `/projects/${project.id}/plugin-changes` })).json<Array<{ id: string; plugin: string; title: string }>>();
@@ -901,5 +904,43 @@ export function activate(context) {
     // The app runs its own kinds, and only commands the draft has run here.
     expect((await page("open")).json().error).toContain("runs in the app");
     expect((await page("missing")).statusCode).toBe(404);
+  });
+});
+
+describe("a new panel for the project", () => {
+  it("makes a project/<name> plugin whose panel opens in the center, as a change Undo takes back", async () => {
+    const dataDirectory = await mkdtemp(path.join(tmpdir(), "ohmygame-new-panel-"));
+    const app = createApp({ dataDirectory });
+    fixtures.push({ app, directories: [dataDirectory] });
+    await app.ready();
+    const project = (await app.inject({ method: "POST", url: "/projects", payload: { name: "Panels" } })).json<ProjectState>();
+    const url = `/projects/${project.id}/plugins/project`;
+    expect((await app.inject({ method: "POST", url, payload: { title: "  " } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url, payload: { title: "x".repeat(81) } })).statusCode).toBe(400);
+
+    const made = await app.inject({ method: "POST", url, payload: { title: " Heat look ", purpose: "Tune the skin's heat." } });
+    expect(made.statusCode).toBe(201);
+    expect(made.json()).toEqual({ id: "project/heat-look", panel: "main", path: ".ohmygame/plugins/project/heat-look", prompt: expect.stringContaining("It should: Tune the skin's heat.") });
+    const panels = async () => (await app.inject({ method: "GET", url: `/projects/${project.id}/plugin-panels?locale=en` })).json<Array<{ plugin: string; id: string; area: string; title: string; url?: string }>>();
+    expect(await panels()).toEqual([expect.objectContaining({ plugin: "project/heat-look", id: "main", area: "center", title: "Heat look", url: expect.any(String) })]);
+    const commands = (await app.inject({ method: "GET", url: `/projects/${project.id}/plugin-commands` })).json<Array<{ plugin: string; slots: unknown }>>();
+    expect(commands).toEqual([expect.objectContaining({ plugin: "project/heat-look", slots: [{ slot: "project.menu" }] })]);
+    // A second one with the same name gets its own.
+    expect((await app.inject({ method: "POST", url, payload: { title: "Heat look" } })).json().id).toBe("project/heat-look-2");
+
+    const history = (await app.inject({ method: "GET", url: `/projects/${project.id}/plugin-changes` })).json<Array<{ id: string; plugin: string; title: string; changed: string[] }>>();
+    // Deleting it, as the Plugins sheet does, is a change Undo takes back too.
+    expect((await app.inject({ method: "DELETE", url: `/projects/${project.id}/plugins/project/heat-look-2/fork` })).statusCode).toBe(204);
+    expect((await panels()).map((panel) => panel.plugin)).toEqual(["project/heat-look"]);
+    const [deleted] = (await app.inject({ method: "GET", url: `/projects/${project.id}/plugin-changes` })).json<Array<{ id: string }>>();
+    expect((await app.inject({ method: "POST", url: `/projects/${project.id}/plugin-changes/${deleted!.id}/undo` })).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await panels()).map((panel) => panel.plugin)).toEqual(["project/heat-look", "project/heat-look-2"]));
+    // Newest first, as the Plugins sheet's Change history lists them.
+    expect(history.map(({ plugin, title }) => [plugin, title])).toEqual([["project/heat-look-2", "Make a new panel"], ["project/heat-look", "Make a new panel"]]);
+    expect(history[1]!.changed).toContain(".ohmygame/plugins/project/heat-look/.ohmygame-plugin/plugin.json");
+    for (const change of history)
+      expect((await app.inject({ method: "POST", url: `/projects/${project.id}/plugin-changes/${change.id}/undo` })).statusCode).toBe(200);
+    await expect(stat(path.join(project.workspacePath, ".ohmygame/plugins/project/heat-look"))).rejects.toThrow();
+    await vi.waitFor(async () => expect(await panels()).toEqual([]));
   });
 });

@@ -190,6 +190,10 @@ async function openProject(
               ? [daemon.conversation.conversation]
               : pathname.endsWith("/conversations/conversation")
                 ? daemon.conversation
+                : pathname === "/projects/project/notes"
+                  ? { notes: [] }
+                : pathname === "/projects/project/panels"
+                  ? { panels: [] }
                 : pathname.endsWith("/checkpoints/unfinished")
                   ? { unfinished: false }
                   : pathname.endsWith("/checkpoint-1/changes")
@@ -1168,6 +1172,41 @@ describe("plugins in the project shell", () => {
     expect(buttons[0]!.disabled).toBe(false);
     await act(async () => root.render(<PluginPanelToolbar commands={[]} onRun={onRun} />));
     expect(container.querySelector(".plugin-toolbar")).toBeNull();
+  });
+
+  it("makes a new panel from the project menu: it opens in the center, with a request for the agent waiting", async () => {
+    vi.doMock(CODING_WORKSPACE, () => ({ CodingWorkspace: () => null }));
+    let made: unknown;
+    await openProject((route, init) => {
+      if (route === "/projects/project/plugins/project" && init.method === "POST") {
+        made = JSON.parse(String(init.body));
+        return Response.json({ id: "project/heat-look", panel: "main", path: ".ohmygame/plugins/project/heat-look", prompt: "Build the Heat look panel" }, { status: 201 });
+      }
+      if (route.startsWith("/projects/project/plugin-panels")) return Response.json([
+        { id: "other", plugin: "acme/other", version: "1.0.0", title: "Other", area: "center", capabilities: {}, commands: [], url: "about:blank" },
+        ...(made ? [{ id: "main", plugin: "project/heat-look", version: "0.1.0", title: "Heat look", area: "center", capabilities: {}, commands: [], copy: true, url: "about:blank" }] : []),
+      ]);
+      if (route.startsWith("/projects/project/plugins")) return Response.json({ plugins: [] });
+      if (route.startsWith("/projects/project/plugin-commands")) return Response.json([]);
+    });
+    await settle();
+    await act(async () => container.querySelector<HTMLButtonElement>(".project-name")!.click());
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>(".ui-menu-item")].find((entry) => entry.textContent?.trim() === "New panel…")!.click());
+    const name = document.querySelector<HTMLInputElement>(".new-project-panel input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Heat look");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Make panel")!.click());
+    await settle();
+    expect(made).toEqual({ title: "Heat look" });
+    expect(document.querySelector(".new-project-panel")).toBeNull();
+    expect(container.querySelector('.dock-area-center [role="tab"][aria-selected="true"]')?.textContent).toContain("Heat look");
+    expect(promptText(container)).toBe("Build the Heat look panel");
+
+    // Its toolbar starts a change to it, for the person to finish.
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Ask the agent to change this panel"]')!.click());
+    expect(promptText(container)).toContain("its own plugin project/heat-look in .ohmygame/plugins/project/heat-look/");
   });
 
   it("shows a plugin's panel where it asks, and runs its menu command with Undo", async () => {

@@ -850,6 +850,7 @@ describe.each(MODEL3D_MIGRATION_PACKAGES)(
             "--conditions=ohmygame-source",
             "--import",
             "tsx",
+            "--disable-warning=DEP0205",
             "scripts/rehearse-model3d-migration.ts",
             ...args,
           ]);
