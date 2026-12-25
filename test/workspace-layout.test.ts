@@ -289,6 +289,67 @@ describe("the panel layout", () => {
     expect([...document.querySelectorAll('[role="menu"] button')].map((item) => item.textContent)).toEqual(["Grid", "Export"]);
   });
 
+  it("shrinks the other tabs and folds tools that spill out of a control row that shrank", async () => {
+    // The game's controls: a row with no width of its own, its 40-wide tools running out past its start.
+    let width = 1000;
+    const row = () => 40 * container.querySelectorAll(".dock-area-right .tool").length;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("dock-toolbar") ? width : 1000;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) { return this.clientWidth; });
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as never);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return new DOMRect(this.classList.contains("tool") ? Math.min(0, width - row()) : 0, 0, 0, 0);
+    });
+    const resized = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private callback: () => void) {}
+      observe() { resized.add(this.callback); }
+      disconnect() { resized.delete(this.callback); }
+    });
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
+    const resize = (next: number) => act(async () => { width = next; for (const callback of resized) callback(); });
+    const tools = createElement(PanelToolbar, null, createElement("div", { className: "controls" },
+      ...["Pick", "Sketch"].map((label) => createElement(PanelTool, { key: label, id: label, menu: [{ label, onSelect: () => {} }] }, createElement("button", { className: "tool" }, label)))));
+    const crowded: Layout = { ...layout, left: { panels: [], size: 280 }, right: { panels: ["code", "chat"], active: "code", size: 280 } };
+    await act(async () => root.render(createElement(PanelLayout, { layout: crowded, panels: panels.map((panel) => panel.id === "code" ? { ...panel, content: tools } : panel), onChange: () => {}, empty: null })));
+    const strip = container.querySelector(".dock-area-right .dock-tabs")!;
+    expect(strip.classList.contains("is-compact")).toBe(false);
+    await resize(50);
+    expect(strip.classList.contains("is-compact")).toBe(true);
+    expect([...strip.querySelectorAll(".tool")].map((tool) => tool.textContent)).toEqual(["Pick"]);
+  });
+
+  it("settles when folding the last tool frees enough room to bring it back", async () => {
+    // The title bar drops its 13-wide divider with the last tool, and the strip's ··· takes 30.
+    let room = 1000;
+    const tools = () => container.querySelectorAll(".dock-area-right .tool").length;
+    const width = () => room + (tools() ? 0 : 13) - (container.querySelector(".dock-area-right .dock-tools-more") ? 30 : 0);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("dock-toolbar") ? width() : 1000;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("dock-toolbar") ? Math.max(width(), 40 * this.querySelectorAll(".tool").length) : this.clientWidth;
+    });
+    const resized = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private callback: () => void) {}
+      observe() { resized.add(this.callback); }
+      disconnect() { resized.delete(this.callback); }
+    });
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
+    const resize = (next: number) => act(async () => { room = next; for (const callback of [...resized]) callback(); });
+    const content = createElement(PanelToolbar, null, ...["Ask", "Share"].map((label) =>
+      createElement(PanelTool, { key: label, id: label, menu: [{ label, onSelect: () => {} }] }, createElement("button", { className: "tool" }, label))));
+    await act(async () => root.render(createElement(PanelLayout, { layout, panels: panels.map((panel) => panel.id === "code" ? { ...panel, content } : panel), onChange: () => {}, empty: null })));
+    expect(tools()).toBe(2);
+    await resize(65);
+    expect(tools()).toBe(0);
+    expect(container.querySelector(".dock-area-right .dock-tools-more")).not.toBeNull();
+    await resize(1000);
+    expect(tools()).toBe(2);
+  });
+
   it("gives a maximized side area the whole layout", async () => {
     await render(layout);
     const dock = container.querySelector<HTMLElement>(".dock")!;

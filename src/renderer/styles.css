@@ -9698,6 +9698,13 @@ summary.work-summary:hover {
   }
 }
 
+/* In the narrowest chat only the model's icon fits beside the buttons; its menu names the effort. */
+@container prompt-toolbar (max-width: 200px) {
+  .model-selector-reasoning-value {
+    display: none;
+  }
+}
+
 .prompt-box-leading,
 .prompt-box-actions {
   display: flex;

@@ -96,12 +96,12 @@
 }
 
 /* Every strip's tabs look alike: as tall and round as the bar's buttons, the
-   open one filled. Crowded strips shrink the other tabs' labels; the open one
-   stays whole. */
+   open one filled. Crowded strips shrink the other tabs' labels first; the open
+   one, such as a chat with a long title, shortens only once they can't. */
 .dock-tab {
   position: relative;
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 1000 auto;
   align-items: center;
   min-width: 52px;
   height: 28px;
@@ -116,7 +116,8 @@
 }
 
 .dock-tab.is-active {
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 84px;
   background: var(--color-selected);
   color: var(--color-text);
 }
@@ -355,6 +356,11 @@
 /* Titles in a toolbar shorten before the tabs give up their labels. */
 .dock-toolbar > * {
   flex: none;
+}
+
+/* Its tools all folded, what is left keeps its room and the tabs scroll. */
+.dock-tabs.is-tight .dock-toolbar {
+  min-width: max-content;
 }
 
 .dock-toolbar[hidden] {

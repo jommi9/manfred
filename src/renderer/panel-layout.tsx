@@ -494,7 +494,8 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onA
  * An area's tab strip. The active panel's toolbar shortens its titles first;
  * when it still does not fit beside the tabs, the tabs you aren't on keep only
  * their icons, and then the toolbar's tools fold into a menu one at a time
- * (see panel-tools.tsx). As the strip widens, the tools come back first, each
+ * (see panel-tools.tsx). What can't fold keeps its room, and the tabs scroll.
+ * As the strip widens, the tools come back first, each
  * once its toolbar has the room it lacked; then the tabs get their labels back
  * once the strip is wider than when it compacted, or the tabs change. A single
  * tab reads as the area's title, without a selected fill or close button.
@@ -503,10 +504,15 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
   const strip = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const compactWidth = useRef(0);
+  // Nothing is left to fold: the toolbar keeps its width and the tabs give way.
+  const [tight, setTight] = useState(false);
+  const tightWidth = useRef(0);
+  // The toolbar's width when a tool last came back, until it proves to fit.
+  const unfoldedAt = useRef(0);
   // The active panel's tools, and their version, so folding one checks again.
   const [tools, setTools] = useState<ToolScope>();
   const [toolsVersion, setToolsVersion] = useState(0);
-  useLayoutEffect(() => setCompact(false), [resetKey]);
+  useLayoutEffect(() => { setCompact(false); setTight(false); unfoldedAt.current = 0; }, [resetKey]);
   // The open tab scrolls into view in a crowded strip, without moving anything around it.
   useLayoutEffect(() => {
     const list = strip.current?.querySelector(".dock-tab-list");
@@ -529,7 +535,8 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
       if (next === scope) return;
       unsubscribe?.();
       scope = next;
-      unsubscribe = next?.subscribe(() => setToolsVersion(next.version));
+      // Counted here: two panels' scopes can be at the same version.
+      unsubscribe = next?.subscribe(() => setToolsVersion((version) => version + 1));
       setTools(next);
     };
     // One fold or unfold at a time: the next check waits for the tools to show it.
@@ -538,23 +545,37 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
       follow();
       if (waiting) return;
       const over = Math.max(overflow(element), toolbar ? overflow(toolbar) : 0);
+      if (!compact && (over > 1 || openTabCut(element))) {
+        compactWidth.current = element.clientWidth;
+        setCompact(true);
+        setTight(false);
+        return;
+      }
       if (over > 1) {
-        if (!compact && element.querySelector(".dock-tab:not(.is-active)")) {
-          compactWidth.current = element.clientWidth;
-          setCompact(true);
-        } else if (scope?.canFold() && toolbar) {
+        if (scope?.canFold() && toolbar) {
           waiting = true;
-          scope.fold(toolbar.clientWidth + over);
+          // Folding can widen the toolbar (the title bar drops its divider), so
+          // a tool that came back and didn't fit waits for more room than that.
+          scope.fold(Math.max(toolbar.clientWidth + over, unfoldedAt.current + 1));
+        } else if (!tight) {
+          tightWidth.current = element.clientWidth;
+          setTight(true);
         }
+        return;
+      }
+      if (tight) {
+        if (element.clientWidth > tightWidth.current) setTight(false);
         return;
       }
       if (scope?.folded) {
         if (toolbar && toolbar.clientWidth >= scope.nextNeed()) {
           waiting = true;
+          unfoldedAt.current = toolbar.clientWidth;
           scope.unfold();
-        }
+        } else unfoldedAt.current = 0;
         return;
       }
+      unfoldedAt.current = 0;
       if (compact && element.clientWidth > compactWidth.current + 24) setCompact(false);
     };
     check();
@@ -577,10 +598,16 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
       observer?.disconnect();
       unsubscribe?.();
     };
-  }, [compact, resetKey, toolsVersion]);
-  return <div ref={strip} className={`dock-tabs${compact ? " is-compact" : ""}${single ? " is-single" : ""}${titlebar ? " is-titlebar" : ""}`} {...props}>
+  }, [compact, tight, resetKey, toolsVersion]);
+  return <div ref={strip} className={`dock-tabs${compact ? " is-compact" : ""}${compact && tight ? " is-tight" : ""}${single ? " is-single" : ""}${titlebar ? " is-titlebar" : ""}`} {...props}>
     <StripTools.Provider value={{ scope: tools, version: toolsVersion }}>{children}</StripTools.Provider>
   </div>;
+}
+
+/** Whether the open tab's title is cut short while other tabs still show theirs. */
+function openTabCut(strip: HTMLElement): boolean {
+  const label = strip.querySelector(".dock-tab.is-active .dock-tab-label");
+  return !!label && label.scrollWidth > label.clientWidth && !!strip.querySelector(".dock-tab:not(.is-active)");
 }
 
 /**
@@ -589,14 +616,28 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
  */
 function overflow(box: HTMLElement): number {
   const start = box.getBoundingClientRect().left + (parseFloat(getComputedStyle(box).paddingLeft) || 0);
-  let first = start;
-  for (const child of visibleChildren(box)) first = Math.min(first, child.getBoundingClientRect().left);
-  return Math.max(box.scrollWidth - box.clientWidth, 0) + (start - first);
+  return Math.max(box.scrollWidth - box.clientWidth, 0) + Math.max(start - contentStart(box), 0);
 }
 
-function visibleChildren(box: Element): Element[] {
-  return [...box.children].flatMap((child) => getComputedStyle(child).display === "contents" ? visibleChildren(child)
-    : child.getClientRects().length ? [child] : []);
+/**
+ * Where the content of `box` starts on screen. A child that shrank keeps its
+ * own box in place while what it holds spills out of it, as the game's
+ * controls do, so this looks inside each child that doesn't clip.
+ */
+function contentStart(box: Element): number {
+  let first = Infinity;
+  for (const child of box.children) {
+    const style = getComputedStyle(child);
+    // Popovers and other placed elements take no room in the row.
+    if (style.position === "absolute" || style.position === "fixed") continue;
+    if (style.display !== "contents") {
+      if (!child.getClientRects().length) continue;
+      first = Math.min(first, child.getBoundingClientRect().left);
+      if (child instanceof SVGElement || (style.overflowX && style.overflowX !== "visible")) continue;
+    }
+    first = Math.min(first, contentStart(child));
+  }
+  return first;
 }
 
 const StripTools = createContext<{ scope?: ToolScope; version: number }>({ version: 0 });
