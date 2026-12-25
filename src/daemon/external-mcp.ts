@@ -64,7 +64,7 @@ const JOB_TOOLS = new Set<string>([
 const UNAVAILABLE_HINTS: Record<string, string> = {
   browser_use: "It needs this project open in the Manfred desktop app.",
   game_use:
-    "It needs the Manfred desktop app and a project with a game preview.",
+    "It needs a project with a game preview, and Manfred running as the desktop app or with bun run start:web.",
 };
 
 /** Below Codex's default 60-second MCP tool timeout. */

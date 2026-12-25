@@ -14,6 +14,7 @@ import { loadEnvironmentFiles } from "./environment.js";
 import { NetworkSettingsService } from "./network-settings.js";
 import { requestSystemProxy } from "./system-proxy-resolver.js";
 import { ProcessPlaytestDriver } from "./playtest-driver.js";
+import { playtestWindowDriver } from "./playtest-window.js";
 import { PLUGIN_INDEX_URL } from "./plugin-market.js";
 import { isLocalDebugEnabled, isLoopbackHostname } from "../shared/local-debug.js";
 import { isLowMemoryEnv, isLowMemoryFlag } from "../shared/low-memory.js";
@@ -48,7 +49,8 @@ let app: ReturnType<typeof createApp> | undefined;
 let shuttingDown = false;
 const playtestDriver = process.env.OHMYGAME_PLAYTEST_IPC === "1" && process.connected
   ? new ProcessPlaytestDriver()
-  : undefined;
+  // A browser tab can't open and drive a game's window, so browser mode starts one when an agent needs it.
+  : serveWeb ? playtestWindowDriver(repositoryRoot, dataDirectory, () => ({ url: `http://${host}:${port}`, token: accessToken })) : undefined;
 const shutdown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;

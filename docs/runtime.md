@@ -501,9 +501,24 @@ Playtest windows use an isolated partition with sandboxing, context isolation,
 and Node integration disabled. Main-frame navigation stays on the original
 Preview origin, popups and downloads are blocked, and permissions are denied
 except pointer and keyboard lock for game input. Only loopback HTTP Preview
-URLs are accepted. This capability is available only when the daemon is owned
-by the Electron process; browser-only daemon development does not register the
-tool.
+URLs are accepted. The daemon gets this capability from the Electron process
+that owns it or, in browser mode, from the process below; browser development
+(`bun run dev`) does not register the tool.
+
+### Playtests in browser mode
+
+A browser tab can't open and drive a game's window, so `--serve-web` starts
+Electron only for that (`src/daemon/playtest-window.ts`, entry
+`src/desktop/playtest-window.ts`). It runs the same playtest driver and
+recorder as the desktop app over the same IPC messages, without the app's own
+window, Dock icon or daemon. It starts with the first game an agent opens,
+which takes a second or two, and stops a minute after the last one closed, so
+Manfred uses no memory for it in between. It also quits when the daemon does,
+however that ends. Low-memory mode applies its limits here too. Chromium's
+files go to `playtest-window/` in the data directory, apart from the desktop
+app's. The games stay hidden: watch mode is only in the desktop app. Without
+Electron in `node_modules` or a built `dist/desktop`, the tool is left out as
+before.
 
 `game_use` can also [record a session](preview-runtime.md#recording-a-game) to
 the Library when the person asks for a video of the game.

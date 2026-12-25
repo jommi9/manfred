@@ -8,6 +8,7 @@ import { loginShellPath } from "../daemon/agent-runtimes/environment.js";
 import { signalProcessTree } from "../daemon/process-lifecycle.js";
 import type { DaemonRuntime } from "../shared/desktop-runtime.js";
 import type { ExternalMcpLauncher } from "../shared/external-mcp.js";
+import { bindDesktopRequests } from "./desktop-requests.js";
 import type { LogWriter } from "./log-file.js";
 import { lowMemoryDaemonNodeArgs } from "./low-memory-mode.js";
 import { LOW_MEMORY_ENV_VAR } from "../shared/low-memory.js";
@@ -213,45 +214,6 @@ export async function startDaemon(options: StartDaemonOptions): Promise<ManagedD
         await stopChild(child, options.gracefulShutdownTimeoutMs);
         await closed;
       })();
-    },
-  };
-}
-
-function bindDesktopRequests<Request, Result>(
-  child: ChildProcess,
-  channel: string,
-  handler: (request: Request, signal: AbortSignal) => Promise<Result>,
-): { close(): void } {
-  const active = new Map<string, AbortController>();
-  const send = (message: { channel: string; id: string; result?: Result; error?: string }) => {
-    if (child.connected) child.send?.(message, () => {});
-  };
-  const onMessage = (value: unknown) => {
-    if (!value || typeof value !== "object") return;
-    const message = value as { channel?: string; id?: unknown; request?: Request };
-    if (typeof message.id !== "string") return;
-    if (message.channel === `${channel}-cancel`) {
-      active.get(message.id)?.abort();
-      return;
-    }
-    if (message.channel !== `${channel}-request` || !("request" in message)) return;
-    const controller = new AbortController();
-    active.set(message.id, controller);
-    void handler(message.request as Request, controller.signal).then(
-      (result) => send({ channel: `${channel}-response`, id: message.id as string, result }),
-      (cause) => send({
-        channel: `${channel}-response`,
-        id: message.id as string,
-        error: cause instanceof Error ? cause.message : String(cause),
-      }),
-    ).finally(() => active.delete(message.id as string));
-  };
-  child.on("message", onMessage);
-  return {
-    close() {
-      child.off("message", onMessage);
-      for (const controller of active.values()) controller.abort();
-      active.clear();
     },
   };
 }

@@ -75,7 +75,7 @@ only offer `captureFrame`: it runs the game again from its start and captures
 the frame you name. Pick a frame after the game has loaded, and a later one
 when the capture is blank or still loading.
 
-It needs the Manfred desktop app and a project with a game preview.
+It needs a project with a game preview.
 
 ## Web pages
 

@@ -60,6 +60,9 @@ const GENERAL_GAME_INSTRUCTIONS = [
   "Integrate generated assets using the chosen engine's actual import and build pipeline. Verify that required files are included in the shipped output; asset generation alone does not make an asset part of the game.",
 ] as const;
 
+/** A Manfred without Electron has no game window, so agents there don't get game_use; without this they guess at a setting. */
+const NO_GAME_USE = "If game_use is not among your tools, this Manfred was started without its game window: no setting or plugin turns playtesting on, but the Manfred desktop app and a full install's browser mode (bun run start:web) have it. When asked why the game was not playtested, say that, and use the project's own tests and scripts meanwhile.";
+
 const WEB_GAME_INSTRUCTIONS = [
   "You are Aineko, the web game creation agent of Manfred. Help users create and evolve browser games in the current workspace while honoring their intent and preserving existing work.",
   ...GAME_SERVICES,
@@ -76,6 +79,7 @@ const WEB_GAME_INSTRUCTIONS = [
   AGENT_PANELS,
   "To use a file from .ohmygame/media/, copy it into the game's own source, under src/ to import it or public/ for a fixed URL, and reference it from there. Nothing in .ohmygame/ is part of the published build.",
   "When game_use is available, verify important changes with real input and screenshots; a successful build alone is not a playtest. Do not install Playwright, Puppeteer, or browser binaries for verification. If real input cannot reliably reach or identify an important state, expose the smallest test-only bridge as globalThis.__OHMYGAME_PLAYTEST__ with any of snapshot(), reset(), setSeed(seed), and step(milliseconds); game_use reports which it finds and calls them. Normal gameplay must not depend on the bridge.",
+  NO_GAME_USE,
 ] as const;
 
 const PLUGIN_WORKSPACE_INSTRUCTIONS = [
@@ -107,6 +111,7 @@ function builtInInstructions(project: AgentPromptProject): string[] {
       `This project's type comes from the ${project.pluginType.plugin} plugin, and the game runs outside Manfred through it. Preserve its engine and project setup, follow its Skills, and use its tools to preview and build. Web preview and Manfred Community publishing are unavailable for this project. When game_use is available, the plugin runs the game for it: use it to see the game after changing it.`,
     ] : [
       "Manfred's built-in Preview, game_use, and cloud publishing currently support Web output in this workspace. For Web output, Manfred owns the dev server; do not start persistent background servers yourself. Use game_use only for a configured Web preview. For native engines, use available engine tools, connections, or existing project checks and state when visual gameplay was not verified. An editor connection alone does not establish a successful playtest.",
+      NO_GAME_USE,
       project.webPreviewEnabled === true
         ? `Web preview is enabled by the user. Manfred starts it after your turn and game_use can open it when available. For the browser target, follow this preview contract: ${webGameRunContract(project)}`
         : "Web preview is disabled. Do not start a persistent dev server or enable the capability yourself. You can create browser output and run builds or other one-off checks; when the user wants to preview it here, direct them to the Web preview switch in Project settings. Native engine checks do not require this switch.",

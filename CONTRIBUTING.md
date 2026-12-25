@@ -106,8 +106,9 @@ choices. See [runtime.md](docs/runtime.md) for these boundaries.
   those prepared files.
 - Browser development uses fixed ports. Stop another local instance if either
   port is occupied. Desktop development chooses a free daemon port.
-- Browser development does not provide Electron's `game_use` playtest tool.
-  Use `bun run dev:desktop` for desktop windows and agent playtesting.
+- Browser development does not provide the `game_use` playtest tool. Use
+  `bun run dev:desktop` for desktop windows, and that or `bun run start:web`
+  for agent playtesting.
 
 For local multiplayer games, the agent can call `multiplayer_setup` to start a
 daemon-owned Colyseus backend and write its SDK/configuration into the game.

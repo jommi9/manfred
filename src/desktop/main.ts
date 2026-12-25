@@ -1,9 +1,8 @@
 import { ElectronBrowserDriver } from "./browser-driver.js";
 import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
-import { createReadStream, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { rmdir } from "node:fs/promises";
-import { Readable } from "node:stream";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,7 +39,8 @@ import { DesktopUpdatePreparationError, DesktopUpdater } from "./updater.js";
 import { DesktopUpdateCheckScheduler } from "./update-check-scheduler.js";
 import { ElectronPlaytestDriver } from "./playtest-driver.js";
 import { GameRecorder, type GameRecordingFile } from "./game-recorder.js";
-import { GAME_RECORDING_MAX_SECONDS, gameRecordingFileName, type GameRecordingSaved, type GameRecordingState } from "../shared/game-recording.js";
+import { uploadGameRecording } from "./game-recording-upload.js";
+import { GAME_RECORDING_MAX_SECONDS, type GameRecordingSaved, type GameRecordingState } from "../shared/game-recording.js";
 import { WebGamePlayerWindows, type WebGamePlayerTarget } from "./web-game-player.js";
 import { CommunityGameWindows } from "./community-game-windows.js";
 import { BrowserViews } from "./browser-views.js";
@@ -781,18 +781,9 @@ function publishGameRecording(state: GameRecordingState): void {
 /** Recordings go to the Library, where the trimmer can cut them down. */
 async function saveGameRecording(file: GameRecordingFile): Promise<GameRecordingSaved> {
   if (!daemon) throw new Error("The game service is unavailable.");
-  const name = gameRecordingFileName(file.title, new Date(), file.extension);
-  const query = new URLSearchParams({ name, mediaType: file.mediaType, duration: file.duration.toFixed(3), saved: "true" });
-  const response = await fetch(`${daemon.runtime.url}/library/assets/upload?${query}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${daemon.runtime.token}`, "content-type": "application/octet-stream" },
-    body: Readable.toWeb(createReadStream(file.path)) as ReadableStream,
-    duplex: "half",
-  } as RequestInit);
-  const asset = await response.json().catch(() => undefined) as { id?: string; error?: string; message?: string } | undefined;
-  if (!response.ok || !asset?.id) throw new Error(asset?.message ?? asset?.error ?? "The recording could not be saved to the Library.");
+  const saved = await uploadGameRecording(file, daemon.runtime);
   mainWindow?.webContents.send("ohmygame:game-recording-saved");
-  return { assetId: asset.id, name, duration: file.duration, bytes: file.bytes };
+  return saved;
 }
 
 function requirePlayerSource(sender: Electron.WebContents, projectId: unknown): asserts projectId is string {
