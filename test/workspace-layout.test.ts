@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePanel, createPanelNodes, movePanel, PanelLayout, PanelMount, PanelToolbar, showPanel, visiblePanels, type Layout, type PanelDef } from "../src/renderer/panel-layout.js";
 import { PanelTool, PanelToolsMenu } from "../src/renderer/panel-tools.js";
-import { chatPanelId, collapseChatLayout, expandChatLayout, fitLayout, gamePanelAddable, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, saveLayout, type WorkspacePanel } from "../src/renderer/workspace-layout.js";
+import { chatPanelId, collapseChatLayout, expandChatLayout, fitLayout, gamePanelAddable, lastOpenChat, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, saveLayout, type WorkspacePanel } from "../src/renderer/workspace-layout.js";
 
 const tabs = (layout: Layout) => Object.fromEntries(Object.entries(layout).map(([area, value]) => [area, value.panels.map((id) => id === value.active ? `*${id}` : id).join(",")]));
 const GAME: WorkspacePanel[] = ["chat", "game", "design", "canvas", "code", "assets", "sounds"];
@@ -448,6 +448,17 @@ describe("the panel layout", () => {
     // Re-expanding restores the split chat tab on the right.
     const restored = expandChatLayout(collapsed.base, collapsed.chatTabs, collapsed.activeByArea, "c1");
     expect(tabs(restored)).toMatchObject({ left: "*chat:c1", right: "*chat:c2" });
+  });
+
+  it("opens a project on the chat used last among the tabs left open", () => {
+    const available = new Set(["newest", "one", "two"]);
+    const open = [{ conversationId: "one" }, { conversationId: "two" }];
+    expect(lastOpenChat({ tabs: open, activeByArea: { left: "one" }, focused: "two" }, available)).toBe("two");
+    expect(lastOpenChat({ tabs: open, activeByArea: { left: "two" } }, available)).toBe("two");
+    // The last one used is gone, so another tab left open leads.
+    expect(lastOpenChat({ tabs: open, focused: "two" }, new Set(["newest", "one"]))).toBe("one");
+    expect(lastOpenChat({ tabs: [] }, available)).toBeUndefined();
+    expect(lastOpenChat(undefined, available)).toBeUndefined();
   });
 
   it("renders chat tab status indicators and the + add-chat button", async () => {

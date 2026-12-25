@@ -1189,6 +1189,12 @@ drags by its top edge (double-click puts it back), folds to a pill at the
 bottom, which unfolds when something waits on an answer, and opens into the
 chat panel. The composer's draft carries between the bar and the panel.
 
+Each project keeps its open chat tabs, and which was used last, in local
+storage (`ohmygame-project-chat-tabs:<project id>`). Opening a project brings
+back those tabs with the last used in front, and leaves closed ones closed;
+its newest conversation opens only when no tab is left, or when a link names
+it. The tabs stay open while the shared layout hides Chat.
+
 The composer's and Home's prompt field (`src/renderer/prompt-editor.tsx`, a
 plain-text Lexical editor) shows each plugin (`@Name`) and Skill (`$name`) the
 prompt names as a chip, which the caret steps over and Backspace removes

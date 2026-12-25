@@ -44,6 +44,8 @@ export interface ProjectChatTabsState {
   tabs: ChatTabEntry[];
   /** Active chat tab per area, keyed by AreaId. */
   activeByArea?: Partial<Record<AreaId, string>>;
+  /** The open chat used last, which the project opens on. */
+  focused?: string;
 }
 
 const CHAT_TABS_KEY_PREFIX = "ohmygame-project-chat-tabs:";
@@ -67,7 +69,8 @@ export function readProjectChatTabs(projectId: string): ProjectChatTabsState | u
         if (typeof value === "string" && seen.has(value)) activeByArea[area] = value;
       }
     }
-    return { tabs, ...(Object.keys(activeByArea).length ? { activeByArea } : {}) };
+    const focused = typeof raw.focused === "string" && seen.has(raw.focused) ? raw.focused : undefined;
+    return { tabs, ...(Object.keys(activeByArea).length ? { activeByArea } : {}), ...(focused ? { focused } : {}) };
   } catch {
     return undefined;
   }
@@ -77,6 +80,13 @@ export function saveProjectChatTabs(projectId: string, state: ProjectChatTabsSta
   try {
     localStorage.setItem(`${CHAT_TABS_KEY_PREFIX}${projectId}`, JSON.stringify(state));
   } catch { /* Tabs still work without storage. */ }
+}
+
+/** The chat a project opens on: of the tabs left open that still exist, the one used last. */
+export function lastOpenChat(state: ProjectChatTabsState | undefined, available: ReadonlySet<string>): string | undefined {
+  const open = (state?.tabs ?? []).map((tab) => tab.conversationId).filter((id) => available.has(id));
+  // Tabs saved before the last one used was kept go by what each area showed.
+  return [state?.focused, ...AREAS.map((area) => state?.activeByArea?.[area]), open[0]].find((id) => id && open.includes(id));
 }
 
 /**

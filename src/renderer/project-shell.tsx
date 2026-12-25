@@ -136,7 +136,7 @@ import { useRuntimeConnection } from "./runtime-connection.js";
 import { ErrorBoundary } from "./error-boundary.js";
 import { createPanelNodes, PanelLayout, PanelMount, showPanel, visiblePanels, areaOf, type AreaId, type Layout, type PanelDef, type PanelNodes } from "./panel-layout.js";
 import { PanelTool, PanelTools } from "./panel-tools.js";
-import { chatPanelId, collapseChatLayout, conversationIdOfPanel, expandChatLayout, fitLayout, gamePanelAddable, homeOf, isChatPanel, panelTitle, loadingLayout, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, readProjectChatTabs, saveLayout, saveProjectChatTabs, type OnRequestPanels, type PanelHomes, type PanelId, type ProjectChatTabsState, type SavedLayout, type WorkspacePanel } from "./workspace-layout.js";
+import { chatPanelId, collapseChatLayout, conversationIdOfPanel, expandChatLayout, fitLayout, gamePanelAddable, homeOf, isChatPanel, lastOpenChat, panelTitle, loadingLayout, mergeLayout, openingLayout, panelsOf, presetLayout, presetsFor, readProjectChatTabs, saveLayout, saveProjectChatTabs, type OnRequestPanels, type PanelHomes, type PanelId, type ProjectChatTabsState, type SavedLayout, type WorkspacePanel } from "./workspace-layout.js";
 import { announceProjectPluginsChanged, commandPrompt, commandsForSlot, pageCommand, type PluginCommandTarget, pluginPanelId, PluginPanelToolbar, PluginSlotsContext, slashCommands, useProjectPluginContributions } from "./project-plugin-contributions.js";
 import { currentTheme, PluginFrame, PLUGIN_TOAST_LIMIT, PLUGIN_TOAST_WINDOW_MS, rateLimit, type CommandProgress, type PageToolHost, type PluginToolbarRun } from "./plugin-frame.js";
 import { draftSetupId, PANEL_SCREENSHOT_CAPTURE_MS, type PanelCapture } from "../shared/plugin-setup.js";
@@ -302,6 +302,11 @@ export function ProjectShell({
   const loadingTabsRef = useRef(new Set<string>());
   const focusedConversationRef = useRef(state.conversation?.id);
   focusedConversationRef.current = state.conversation?.id;
+  const focusedTabId = state.conversation?.id;
+  useEffect(() => {
+    if (!focusedTabId || chatTabsState.focused === focusedTabId || !chatTabsState.tabs.some((tab) => tab.conversationId === focusedTabId)) return;
+    updateChatTabs((prev) => ({ ...prev, focused: focusedTabId }));
+  }, [focusedTabId, chatTabsState, updateChatTabs]);
   // The workspace's panels, in the one layout every project shares (see
   // workspace-layout.ts). Each panel's view renders into nodes of its own,
   // which the panel shows.
@@ -459,6 +464,22 @@ export function ProjectShell({
     }
     const previousBase = latestLayout.current.layout;
     const previousChatArea = (previousBase && areaOf(previousBase, "chat")) ?? "left";
+    // The shared layout can hide Chat while this project has tabs open: they stay
+    // open through other changes, and opening one of them brings them all back.
+    if (previousBase && !areaOf(previousBase, "chat") && latestChatTabs.current.tabs.length) {
+      const { base, chatTabs: [opened] } = collapseChatLayout(next);
+      const area = areaOf(base, "chat");
+      if (opened && area) {
+        const { conversationId } = opened;
+        updateChatTabs((prev) => ({
+          ...prev,
+          tabs: prev.tabs.map((tab) => tab.conversationId === conversationId ? { conversationId } : tab),
+          activeByArea: { ...prev.activeByArea, [area]: conversationId },
+        }));
+      }
+      changeLayout(base);
+      return;
+    }
     // Re-adding "chat" from the + menu after closing all chat tabs restores the focused conversation.
     const addedChatArea = areaOf(next, "chat");
     let normalized = next;
@@ -820,7 +841,10 @@ export function ProjectShell({
         setConversations(availableConversations);
         const availableIds = new Set(availableConversations.map((item) => item.id));
         const requestedConversation = availableConversations.find((item) => item.id === conversationId);
-        let selected = requestedConversation ?? availableConversations[0];
+        // Without one asked for, the project opens on the tabs left open, not on its newest conversation.
+        const stored = readProjectChatTabs(projectId);
+        const lastOpen = requestedConversation ? undefined : lastOpenChat(stored, availableIds);
+        let selected = requestedConversation ?? availableConversations.find((item) => item.id === lastOpen) ?? availableConversations[0];
         if (!selected) {
           selected = await createConversation(projectId);
           availableIds.add(selected.id);
@@ -831,7 +855,6 @@ export function ProjectShell({
           onOpenConversation(selected.id, true);
         }
         // Restore persisted open chat tabs for this project, keeping only conversations that still exist.
-        const stored = readProjectChatTabs(projectId);
         const restoredTabs = (stored?.tabs ?? []).filter((tab) => availableIds.has(tab.conversationId));
         if (!restoredTabs.some((tab) => tab.conversationId === selected.id)) {
           restoredTabs.push({ conversationId: selected.id });
@@ -840,7 +863,8 @@ export function ProjectShell({
         const selectedArea = selectedTab?.area ?? "left";
         const nextTabsState: ProjectChatTabsState = {
           tabs: restoredTabs,
-          activeByArea: { ...stored?.activeByArea, [selectedArea]: selected.id },
+          // Tabs left open come back as they were, behind another panel too.
+          activeByArea: lastOpen ? stored?.activeByArea : { ...stored?.activeByArea, [selectedArea]: selected.id },
         };
         updateChatTabs(nextTabsState);
         const otherIds = restoredTabs.map((tab) => tab.conversationId).filter((id) => id !== selected.id);

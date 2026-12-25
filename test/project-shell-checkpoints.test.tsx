@@ -104,7 +104,7 @@ async function openProject(
     ComponentProps<
       typeof import("../src/renderer/project-shell.js").ProjectShell
     >,
-    "initialPrompt" | "onInitialPromptHandled" | "onOpenConversation" | "view"
+    "conversationId" | "initialPrompt" | "onInitialPromptHandled" | "onOpenConversation" | "view"
   >> & { wrap?: (shell: ReactNode) => ReactNode } = {},
 ) {
   const { wrap = (shell: ReactNode) => shell, ...props } = shellProps;
@@ -473,6 +473,38 @@ describe("project shell layout", () => {
     await settle();
     expect(tabs("center")).toEqual(["Code", "Design", "Canvas", "Assets", "Sounds", "*Game"]);
     expect(container.querySelector(".project-top-play")).toBeNull();
+  });
+
+  it("opens on the chat tabs left open, not the newest conversation, and keeps them while Chat is hidden", async () => {
+    vi.doMock(CODING_WORKSPACE, () => ({ CodingWorkspace: () => null }));
+    const conversations = ["newest", "one", "two"].map((id) => ({ ...detail("turn").conversation, id, title: id }));
+    const TABS = "ohmygame-project-chat-tabs:project";
+    const saved = () => JSON.parse(localStorage.getItem(TABS)!) as { tabs: { conversationId: string }[]; focused?: string };
+    const chats = () => [...container.querySelectorAll(".dock-area-left .dock-tab")]
+      .map((tab) => `${tab.classList.contains("is-active") ? "*" : ""}${tab.querySelector(".dock-tab-label")!.textContent}`);
+    localStorage.setItem(TABS, JSON.stringify({ tabs: [{ conversationId: "one" }, { conversationId: "two" }], activeByArea: { left: "two" }, focused: "two" }));
+    const onOpenConversation = vi.fn();
+    const daemon = await openProject((route) => {
+      if (route === "/projects/project/conversations") return Response.json(conversations);
+      const opened = conversations.find(({ id }) => route === `/projects/project/conversations/${id}`);
+      return opened && Response.json({ ...detail("turn"), conversation: opened });
+    }, undefined, { conversationId: undefined, onOpenConversation });
+    expect(chats()).toEqual(["one", "*two"]);
+    expect(onOpenConversation.mock.calls).toEqual([["two", true]]);
+    expect(daemon.requests.map(({ route }) => route)).not.toContain("/projects/project/conversations/newest");
+
+    // Another project hid Chat in the layout they share; this one's tabs outlast its other changes.
+    await act(async () => root.render(null));
+    const shared = JSON.parse(localStorage.getItem("ohmygame-workspace-layout") ?? "null")
+      ?? { version: 3, known: ["chat", "code", "design", "canvas", "assets", "sounds"], layout: {} };
+    const area = (panels: string[]) => ({ panels, active: panels[0], size: 280 });
+    shared.layout = { left: area([]), center: area(["code", "assets"]), right: area([]), bottom: area([]) };
+    localStorage.setItem("ohmygame-workspace-layout", JSON.stringify(shared));
+    await daemon.route("two");
+    await settle();
+    expect(container.querySelector(".floating-chat")).not.toBeNull();
+    await click("Close Code");
+    expect(saved()).toMatchObject({ tabs: [{ conversationId: "one" }, { conversationId: "two" }], focused: "two" });
   });
 });
 
