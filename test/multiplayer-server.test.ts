@@ -1603,6 +1603,8 @@ export default defineRealtimeGame({
       await owner.createRoom();
       await wait(() => expect(owner.roomCode).toMatch(/^[A-F0-9]{16}$/));
       await guest.joinRoom({ roomCode: owner.roomCode });
+      // The service refuses a start sent before the owner's page has seen the guest join.
+      await wait(() => expect(owner.snapshot?.state.players).toHaveLength(2));
       await wait(() => expect(owner.hosting).toBe(true));
       owner.sendCommand("start");
       await wait(() => expect(guest.snapshot?.state.phase).toBe("playing"));
@@ -1685,6 +1687,8 @@ export default defineRealtimeGame({
       await owner.createRoom();
       await wait(() => expect(owner.roomCode).toMatch(/^[A-F0-9]{16}$/));
       await guest.joinRoom({ roomCode: owner.roomCode });
+      // The service refuses a start sent before the owner's page has seen the guest join.
+      await wait(() => expect(owner.snapshot?.state.players).toHaveLength(2));
       await wait(() => expect(owner.hosting).toBe(true));
       owner.sendCommand("start");
       await wait(() => expect(guest.snapshot?.state.phase).toBe("playing"));
