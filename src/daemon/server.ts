@@ -41,8 +41,8 @@ const lowMemoryMode = isLowMemoryFlag() || isLowMemoryEnv();
 // Browser-only mode stops itself once its last tab has been closed for this long; 0 keeps it running.
 const webIdleMs = webIdleShutdownMs(process.env.OHMYGAME_WEB_IDLE_MINUTES);
 const dataDirectory = process.env.OHMYGAME_DATA_DIR ?? path.join(repositoryRoot, ".data");
-const localExamplesDirectory = path.join(repositoryRoot, "resources", "examples");
-const examplesDirectory = process.env.OHMYGAME_EXAMPLES_DIR ?? localExamplesDirectory;
+// No example games ship with the app; this points Home's Explore at your own.
+const examplesDirectory = process.env.OHMYGAME_EXAMPLES_DIR;
 const piAgentDirectory = process.env.PI_CODING_AGENT_DIR ?? path.join(dataDirectory, "pi-agent");
 process.env.PI_CODING_AGENT_DIR = piAgentDirectory;
 let app: ReturnType<typeof createApp> | undefined;
@@ -126,9 +126,6 @@ try {
     preinstalledPluginsDirectory: process.env.OHMYGAME_PREINSTALLED_PLUGINS_DIR
       ?? path.join(repositoryRoot, ".runtime", "preinstalled-plugins"),
     examplesDirectory,
-    ...(examplesDirectory === localExamplesDirectory
-      ? { preparedExamplesDirectory: path.join(repositoryRoot, ".runtime", "examples") }
-      : {}),
     accessToken,
     allowedOrigins: (process.env.OHMYGAME_ALLOWED_ORIGINS ?? "")
       .split(",")

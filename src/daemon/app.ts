@@ -290,10 +290,8 @@ export interface AppOptions {
    * for this long and no agent works. onIdle shuts the process down.
    */
   idleShutdown?: { idleMs: number; onIdle: () => void };
-  /** Catalog and covers bundled with the app; omitted means no examples. */
+  /** Catalog of example games for Home's Explore; omitted means no examples. */
   examplesDirectory?: string;
-  /** Full example folders already prepared in a development checkout. */
-  preparedExamplesDirectory?: string;
   playtestDriver?: GameRuntimeAdapter;
   browserDriver?: BrowserDriver;
   webSearchFetch?: typeof fetch;
@@ -695,7 +693,7 @@ export function createApp(options: AppOptions = {}) {
       await moveLocalGameServices(project, () => localMultiplayer.gameServices(project.id));
     } catch {}
   };
-  const examples = new ExampleStore(options.examplesDirectory, dataDirectory, options.preparedExamplesDirectory);
+  const examples = new ExampleStore(options.examplesDirectory, dataDirectory);
   const localPublisher = options.localDebug ? new LocalPublisher() : undefined;
   const cloudModels = new CloudModelsClient(options.cloudApiUrl ?? options.publishApiUrl ?? process.env.CLOUD_API_URL ?? process.env.PUBLISH_API_URL ?? "http://127.0.0.1:43130", options.cloudFetch);
   const publisher = localPublisher ?? new RemotePublisher({

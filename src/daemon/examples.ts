@@ -6,7 +6,7 @@ import { PROJECT_FILE_NAME } from "../shared/project-file.js";
 import { LoopbackFileServer } from "./loopback-file-server.js";
 import { ProjectWorkspaceError, type ProjectManager } from "./projects.js";
 import { readCanvasFile, writeCanvasJson } from "./canvas-files.js";
-import { ExampleDownloads, hasExampleEntrypoint } from "./example-downloads.js";
+import { ExampleDownloads } from "./example-downloads.js";
 
 export class ExampleError extends Error {
   constructor(message: string, readonly statusCode: 400 | 404 | 502, readonly code?: string, options?: ErrorOptions) {
@@ -18,7 +18,7 @@ export class ExampleError extends Error {
 const IGNORABLE_WORKSPACE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
 /**
- * The catalog and covers ship with the app. Only Play and Remix need project files.
+ * The example games in the folder `OHMYGAME_EXAMPLES_DIR` names. None ship with the app.
  */
 export class ExampleStore {
   readonly #downloads: ExampleDownloads;
@@ -30,7 +30,6 @@ export class ExampleStore {
   constructor(
     private readonly directory: string | undefined,
     dataDirectory: string,
-    private readonly preparedDirectory?: string,
   ) {
     this.#downloads = new ExampleDownloads(path.join(dataDirectory, "examples-cache-v1"));
   }
@@ -94,26 +93,10 @@ export class ExampleStore {
     const commit = this.#catalog!.source.commit;
     const entrypoint = kind === "files" && example.play ? "package.json" : "index.html";
     try {
-      const prepared = await this.#localPrepared(example.id, commit, kind, entrypoint);
-      return prepared ?? await this.#downloads.get(commit, example.id, kind, entrypoint);
+      return await this.#downloads.get(commit, example.id, kind, entrypoint);
     } catch (cause) {
       throw new ExampleError("Could not download this example. Try again.", 502, EXAMPLE_DOWNLOAD_UNAVAILABLE, { cause });
     }
-  }
-
-  async #localPrepared(id: string, commit: string, kind: ExampleArchiveKind, entrypoint: string): Promise<string | undefined> {
-    // Reuse an existing development download or explicit local preparation of
-    // an unpublished pin. Remove the fallback with the version 1 reader.
-    if (!this.preparedDirectory) return undefined;
-    const catalog: unknown = await readFile(path.join(this.preparedDirectory, "catalog.json"), "utf8")
-      .then((text): unknown => JSON.parse(text)).catch(() => undefined);
-    if (!isPreparedExampleCatalog(catalog) || catalog.version !== 1
-      || catalog.source.commit !== commit || catalog.source.repository !== this.#catalog!.source.repository) return undefined;
-    const example = catalog.examples.find((item) => item.id === id);
-    const relative = kind === "play" ? example?.play : example?.directory;
-    if (!relative) return undefined;
-    const directory = path.join(this.preparedDirectory, relative);
-    if (await hasExampleEntrypoint(directory, entrypoint)) return directory;
   }
 
   /** Creates a project whose workspace starts as a copy of the example. */

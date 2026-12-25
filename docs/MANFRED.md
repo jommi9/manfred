@@ -44,7 +44,7 @@ Two trends shape every design choice (captured 29 Nov 2026):
 | Rewind & leadup contact sheet | Shipped (`078494de`) | 4 s ring buffer (8 fps, 720 px) with slider/arrow rewind and 8-frame `leadup.jpg` |
 | Play from note & keep-place reload | Shipped (`bb02ba85`) | `window.__OHMYGAME_RESTORE__(state)`, **Play from here** on notes, state kept across code reloads and `F5` (`Shift+F5` starts fresh) |
 | Manfred & Aineko branding | Shipped (`cf073e7a`) | Fork display rename via `src/shared/brand.ts` |
-| Personal Explore catalog | Shipped (`337be32a`) | `OHMYGAME_EXAMPLES_DIR` points Home's Explore at own games (Yeehaw Dragons, Dunewake, Pave the Planet) |
+| Personal Explore catalog | Shipped (`337be32a`) | `OHMYGAME_EXAMPLES_DIR` points Home's Explore at own games (Yeehaw Dragons, Dunewake, Pave the Planet). No games ship with Manfred: without the variable, Home has no Explore |
 | Shareable playtest links | Shipped (`43fa1f00`, merged `8423bf34`) | Self-hosted Cloudflare Worker + R2 (`src/playtest-host`); friends play on phone/laptop and leave `F1`-style notes that sync back under the **Friends** tab |
 | Fast in-game Quick Ask (`F2`) | Shipped (`87c31ccd`) | Floating shadow-DOM card in preview bridge grounded in live state, tuning, diagnostics, workspace snippets, and frame via `TextModels`, with 1-click Save as note |
 | Agent-built game panels | Shipped (`d79418d9`) | Lightweight `.ohmygame/panels/<id>/` live HTML/JS tools (config boards, animation checkers, inspectors) hosted in a sandboxed side drawer with bidirectional game messaging |

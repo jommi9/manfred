@@ -102,7 +102,7 @@ export class ExampleDownloads {
   }
 }
 
-export async function hasExampleEntrypoint(directory: string, entrypoint: string): Promise<boolean> {
+async function hasExampleEntrypoint(directory: string, entrypoint: string): Promise<boolean> {
   try {
     return (await stat(path.join(directory, entrypoint))).isFile();
   } catch (cause) {

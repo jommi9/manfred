@@ -1045,9 +1045,7 @@ try {
     preinstalledPluginsDirectory: app.isPackaged
       ? path.join(process.resourcesPath, "preinstalled-plugins")
       : path.join(repositoryRoot, ".runtime", "preinstalled-plugins"),
-    examplesDirectory: process.env.OHMYGAME_EXAMPLES_DIR ?? (app.isPackaged
-      ? path.join(process.resourcesPath, "examples")
-      : path.join(repositoryRoot, "resources", "examples")),
+    examplesDirectory: process.env.OHMYGAME_EXAMPLES_DIR,
     ...(externalMcpLauncher ? { externalMcpLauncher } : {}),
     externalSkillDirectory: app.isPackaged
       ? path.join(process.resourcesPath, "integrations", "skills", "manfred-studio")

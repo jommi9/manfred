@@ -25,7 +25,7 @@ export interface ProjectTemplateSummary {
   plugin: { id: string; displayName: string; version: string; icon?: { type: "asset"; path: string }; iconRevision?: string };
 }
 
-/** An example as packaged by scripts/prepare-examples.ts. Paths are relative to the catalog. */
+/** An example in a catalog. Paths are relative to the catalog. */
 export interface PreparedExample extends ExampleSummary {
   /** Source copied into a new project's workspace. */
   directory: string;

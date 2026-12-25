@@ -99,11 +99,8 @@ choices. See [runtime.md](docs/runtime.md) for these boundaries.
   tests; edit plugins in `ohmygame-plugins`, not in this generated directory.
   If its download or checksum check fails,
   check the connection and run `bun run prepare:preinstalled-plugins` again.
-- Explore has its catalog and covers in `resources/examples/`. The first
-  Play or Remix downloads the files it needs. To preview a new example pin
-  before the downloads have been published, run `bun run prepare:examples`
-  to build the pinned example repository locally. Both dev modes can use
-  those prepared files.
+- No example games ship with the app, so Home has no Explore section. Set
+  `OHMYGAME_EXAMPLES_DIR` to a folder with a `catalog.json` to show your own.
 - Browser development uses fixed ports. Stop another local instance if either
   port is occupied. Desktop development chooses a free daemon port.
 - Browser development does not provide the `game_use` playtest tool. Use
