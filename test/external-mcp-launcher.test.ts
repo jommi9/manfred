@@ -253,7 +253,7 @@ it("answers the handshake and tool list itself, without starting Manfred", async
     capabilities: {},
   });
   expect(initialized?.result).toMatchObject({
-    serverInfo: { name: "ohmygame-studio", version: "1" },
+    serverInfo: { name: "manfred-studio", version: "1" },
     instructions: expect.stringContaining("wait_job"),
   });
   const listed = await ask(launcher, "tools/list");

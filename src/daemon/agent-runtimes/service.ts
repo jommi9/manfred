@@ -55,7 +55,7 @@ import {
 } from "./process-recovery.js";
 import { bounded, NativeCodingSession, type NativeDriver, type NativeTurnSink, type NativeUsage, type PromptImage } from "./native-session.js";
 import type { HostedToolHooks } from "../tool-hooks.js";
-import { ToolBridge } from "./tool-bridge.js";
+import { BRIDGE_SERVER_NAME, ToolBridge } from "./tool-bridge.js";
 import type { DriverContext, HttpBridgeHandlers, SaveGeneratedImage } from "./driver-context.js";
 import { AgentRuntimeSettingsStore } from "./settings.js";
 import { ClaudeCodeDriver } from "./claude-code.js";
@@ -68,14 +68,14 @@ import { OpenCodeDriver } from "./opencode.js";
  * The client name Claude Code reports for OhMyGame's conversations. Run with
  * `-p`, it otherwise reports the generic `sdk-cli`, which subscriptions count
  * against the 5-hour limit about twice as fast for the same work
- * (anthropics/claude-code#97074). OhMyGame's own name, rather than another
+ * (anthropics/claude-code#97074). The app's own name, rather than another
  * client's, keeps the report accurate. Off the `sdk-*` names Claude Code also
  * offers its claude.ai Artifact tools; turning them off keeps the tools the
  * session had under `sdk-cli`.
  * Sign-in and model checks keep the CLI's default: they send no model requests.
  */
 const CLAUDE_CLIENT_ENV = {
-  CLAUDE_CODE_ENTRYPOINT: "ohmygame",
+  CLAUDE_CODE_ENTRYPOINT: "manfred",
   CLAUDE_CODE_DISABLE_ARTIFACT: "1",
 };
 
@@ -86,7 +86,7 @@ const STATUS_TTL_MS = 60_000;
  * no such line. They plan in their own plan modes.
  */
 const NATIVE_INSTRUCTIONS =
-  "Manfred's own tools (canvas checks, image, video, 3D and audio generation, game playtesting, questionnaire, update_plan and plugin services) come from its ohmygame tool server; your CLI may name them with a prefix such as mcp__ohmygame__ or ohmygame_. Use questionnaire for choices or confirmations in any turn. The Skills your CLI lists are readable where it lists them, even outside the workspace: read a Skill's files directly when a request calls for it.";
+  `Manfred's own tools (canvas checks, image, video, 3D and audio generation, game playtesting, questionnaire, update_plan and plugin services) come from its ${BRIDGE_SERVER_NAME} tool server; your CLI may name them with a prefix such as mcp__${BRIDGE_SERVER_NAME}__ or ${BRIDGE_SERVER_NAME}_. Use questionnaire for choices or confirmations in any turn. The Skills your CLI lists are readable where it lists them, even outside the workspace: read a Skill's files directly when a request calls for it.`;
 /** What a coding agent hears from OhMyGame: a project's instructions, then how to use OhMyGame's tools. */
 export function nativeAgentInstructions(projectInstructions: string): string {
   return `${projectInstructions}\n\n${NATIVE_INSTRUCTIONS}`;

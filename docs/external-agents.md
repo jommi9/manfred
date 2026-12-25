@@ -2,7 +2,7 @@
 
 Coding agents running outside OhMyGame — Claude Code, Codex, DeepSeek Harness
 (`dsh`) and any other MCP client — use OhMyGame's capabilities through one MCP
-server, `ohmygame-studio`. This is the reverse of
+server, `manfred-studio`. This is the reverse of
 [coding agents](coding-agents.md), where OhMyGame starts a CLI and offers it
 OhMyGame's tools for one conversation.
 
@@ -11,7 +11,7 @@ OhMyGame's tools for one conversation.
 | Daemon MCP server  | `src/daemon/external-mcp.ts`                                                              | `test/external-mcp.test.ts`                 |
 | Launcher           | `src/desktop/external-mcp-launcher.ts`, `external-mcp-main.ts`, `external-mcp-install.ts` | `test/external-mcp-launcher.test.ts`        |
 | Settings           | `src/renderer/external-agents-settings.tsx`                                               | `test/external-agents-settings-ui.test.tsx` |
-| Skill              | `integrations/skills/ohmygame-studio/SKILL.md`                                            | Manual                                      |
+| Skill              | `integrations/skills/manfred-studio/SKILL.md`                                            | Manual                                      |
 | Shared contract    | `src/shared/external-mcp.ts`                                                              |                                             |
 
 ## Goal and scope
@@ -72,8 +72,8 @@ Not in scope, and why:
    `claude mcp add` and `codex mcp add` rather than a configuration file
    snippet, whose formats change between releases.
 
-6. **A name of its own.** Clients register the server as `ohmygame-studio`,
-   not `ohmygame`, which is the name of the server OhMyGame gives the coding
+6. **A name of its own.** Clients register the server as `manfred-studio`,
+   not `manfred`, which is the name of the server OhMyGame gives the coding
    agents it runs. A CLI that loads both never confuses them.
 
 ## Architecture
@@ -176,10 +176,11 @@ A person who connected Claude Code or Codex may also run them inside OhMyGame
 with their own configuration. They already have OhMyGame's tools there, so
 the external server is kept out three ways:
 
-- Claude Code gets `--disallowedTools mcp__ohmygame-studio` when it uses the
+- Claude Code gets `--disallowedTools mcp__manfred-studio mcp__ohmygame-studio`
+  (the name clients added before the rename still use) when it uses the
   person's configuration; isolated sessions load no user servers at all.
-- Codex gets `mcp_servers.ohmygame-studio.enabled = false` when the person's
-  configuration has it.
+- Codex gets `mcp_servers.manfred-studio.enabled = false`, and the same for
+  the former name, when the person's configuration has it.
 - Every CLI OhMyGame runs has `OHMYGAME_EXTERNAL_MCP_DISABLED=1`, and the
   launcher refuses to start with it.
 
@@ -288,23 +289,23 @@ is 60 seconds.
 
 | Client      | Added with                                    | Skill folder        |
 | ----------- | --------------------------------------------- | ------------------- |
-| Claude Code | `claude mcp add --scope user ohmygame-studio` | `~/.claude/skills`  |
-| Codex       | `codex mcp add ohmygame-studio`               | `~/.agents/skills`  |
+| Claude Code | `claude mcp add --scope user manfred-studio` | `~/.claude/skills`  |
+| Codex       | `codex mcp add manfred-studio`               | `~/.agents/skills`  |
 | dsh, others | Hand configuration with the launcher shown    | `~/.agents/skills` for `dsh` |
 
 The Skill is optional: `initialize` returns short instructions for clients
 without it. People copy the folder Settings shows; `mcp remove
-ohmygame-studio` removes the server again.
+manfred-studio` removes the server again.
 
 For `dsh`, add a `@deepseek-ai/dsh-mcp-client` entry to the profile's
 `cordis.patch.yml`, where `<launcher>` is the command shown in Settings:
 
 ```yaml
 - insert:
-    - id: mcp-ohmygame-studio
+    - id: mcp-manfred-studio
       name: "@deepseek-ai/dsh-mcp-client"
       config:
-        serverName: ohmygame-studio
+        serverName: manfred-studio
         transport: stdio
         command: "<launcher>"
 ```
@@ -320,4 +321,4 @@ Skill is shipped.
 
 Manual acceptance for each client: run the command from Settings, open a
 project folder in the client, generate an image and a 3D model through
-`wait_job`, playtest with `game_use`, then run `mcp remove ohmygame-studio`.
+`wait_job`, playtest with `game_use`, then run `mcp remove manfred-studio`.

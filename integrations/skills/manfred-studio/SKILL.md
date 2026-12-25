@@ -1,25 +1,25 @@
 ---
-name: ohmygame-studio
-description: Use OhMyGame's game studio tools from this agent - generate images, video, 3D models, animation, speech, sound effects and music with the person's configured providers, keep the project's Design and Asset Canvas valid, and playtest the game in a real window. Use when working in an OhMyGame project folder, or when the person asks for game art, 3D assets, audio or a playtest through OhMyGame.
+name: manfred-studio
+description: Use Manfred's game studio tools from this agent - generate images, video, 3D models, animation, speech, sound effects and music with the person's configured providers, keep the project's Design and Asset Canvas valid, and playtest the game in a real window. Use when working in a Manfred project folder, or when the person asks for game art, 3D assets, audio or a playtest through Manfred.
 ---
 
-# OhMyGame Studio
+# Manfred Studio
 
-OhMyGame is a desktop app for making games. Its tools reach you through the
-`ohmygame-studio` MCP server. You keep writing code with your own tools;
-OhMyGame adds what you cannot do alone: media generation with the person's
+Manfred is a desktop app for making games. Its tools reach you through the
+`manfred-studio` MCP server. You keep writing code with your own tools;
+Manfred adds what you cannot do alone: media generation with the person's
 providers, its canvas, and playing the game like a player.
 
 ## Choose the project
 
-Every tool except `list_projects` and `open_project` works on one OhMyGame
+Every tool except `list_projects` and `open_project` works on one Manfred
 project.
 
 - Working inside a project's folder selects it. Call `get_project` to confirm
   the project, its type and its workspace folder.
 - Otherwise call `list_projects`, then `open_project` with an ID or folder.
-- If a tool says OhMyGame is turned off or could not be started, tell the
-  person to open OhMyGame and turn on the switch under **Settings → MCP
+- If a tool says Manfred is turned off or could not be started, tell the
+  person to open Manfred and turn on the switch under **Settings → MCP
   Server** (marked **Legacy**). Do not retry in a loop.
 
 ## Generate assets
@@ -36,7 +36,7 @@ credits, so:
 - Results name the saved file's workspace-relative path. Read the file with
   your own tools to check it before using it in the game.
 - `generate_audio` makes speech, sound effects and music. Set `kind` and
-  OhMyGame picks a model that makes it, or pick a `model` yourself. For a
+  Manfred picks a model that makes it, or pick a `model` yourself. For a
   text-to-speech model the prompt is the exact line to speak; otherwise it
   describes the sound. Some models mix dialogue, ambience and music from one
   prompt. A model that sets `requiresVoice` needs a voice from its provider.
@@ -56,7 +56,7 @@ reports. `canvas_initialize` creates the canvas in a project without one.
 
 ## Playtest
 
-`game_use` opens the game in OhMyGame's player window, acts as a player and
+`game_use` opens the game in Manfred's player window, acts as a player and
 captures screenshots. Use it after changing gameplay: a successful build is
 not a playtest.
 
@@ -70,12 +70,12 @@ For a multiplayer game, open one session per player: each is its own guest.
 `samples` read every player's game state from the game's
 `__OHMYGAME_PLAYTEST__.snapshot()` while they move.
 
-A game a plugin runs outside OhMyGame, such as a TapTap Maker project, may
+A game a plugin runs outside Manfred, such as a TapTap Maker project, may
 only offer `captureFrame`: it runs the game again from its start and captures
 the frame you name. Pick a frame after the game has loaded, and a later one
 when the capture is blank or still loading.
 
-It needs the OhMyGame desktop app and a project with a game preview.
+It needs the Manfred desktop app and a project with a game preview.
 
 ## Web pages
 
@@ -110,5 +110,5 @@ desktop app.
 ## What stays with you
 
 Edit code and files, run commands, plan, and ask the person questions with
-your own tools. OhMyGame cannot undo changes you make outside its tools, so
+your own tools. Manfred cannot undo changes you make outside its tools, so
 keep the project in version control.

@@ -38,7 +38,7 @@ const START_TIMEOUT_MS = 30_000;
 const ALLOW_ALL = { action: "*", resource: "*", effect: "allow" };
 const SESSION_PREFIX = "opencode-v2:";
 /** The agent a sealed turn runs as: the bridge's tools and nothing of OpenCode's own. */
-const SEALED_AGENT = "ohmygame-sealed";
+const SEALED_AGENT = "manfred-sealed";
 /**
  * OpenCode's own tools and permissions, which a sealed agent denies by name:
  * OpenCode 2.1 drops every MCP tool, OhMyGame's too, once a rule denies "*".

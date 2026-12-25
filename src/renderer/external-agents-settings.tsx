@@ -14,7 +14,7 @@ import { SettingsGroup, SettingsNote, SettingsRow } from "./settings-parts.js";
 
 /**
  * Settings → MCP Server: lets coding agents outside OhMyGame use its tools
- * through the `ohmygame-studio` MCP server. The switch publishes the server;
+ * through the `manfred-studio` MCP server. The switch publishes the server;
  * people add it to each client with the commands shown, as in the lab.
  */
 export function ExternalAgentsSettings() {

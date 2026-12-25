@@ -33,7 +33,7 @@ Two trends shape every design choice (captured 29 Nov 2026):
 - **Shrink the human replay loop.** As code generation speeds up, getting back to the exact moment in the game becomes the real bottleneck. Rewinding to the moment a bug happened, replaying from a note's saved state, and preserving state across code reloads matter more every month.
 - **Let agents build tools.** Prefer letting agents spin up project-specific panels (config boards, animation checkers, inspectors) over hand-building one-off UI for every game.
 - **Bring Your Own Subscription (BYOS) means subscription, not API.** Where a user already pays for Claude or Codex, Manfred should route through the vendor's own CLI agent so work draws from plan limits rather than surprise API or extra-usage billing.
-- **Keep upstream merges small.** Display branding passes through `src/shared/brand.ts`; internal `.ohmygame/` layout, `__OHMYGAME_*` hooks, and upstream service names (OhMyGame Cloud, account, community, plugin market) stay intact so upstream changes remain easy to pull in.
+- **Keep upstream merges small.** Display branding passes through `src/shared/brand.ts`; internal `.ohmygame/` layout, `__OHMYGAME_*` hooks, and upstream service names (OhMyGame Cloud, account, community, plugin market) stay intact so upstream changes remain easy to pull in. Names an agent sees and repeats are not internal: the tool server, Skill prefix and client name are `manfred`, and the outside-agent server is `manfred-studio`.
 
 ## What is built
 

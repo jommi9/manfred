@@ -143,9 +143,9 @@ Claude Code run with `-p` reports itself as `sdk-cli`, and subscription
 measurements show that label using the 5-hour limit about twice as fast as the
 interactive CLI for the same work
 ([anthropics/claude-code#97074](https://github.com/anthropics/claude-code/issues/97074);
-Anthropic has not confirmed it). **Report OhMyGame as the client**, on by default
-on Claude Code's settings page, sets `CLAUDE_CODE_ENTRYPOINT=ohmygame` for
-conversations: OhMyGame's own name, never another client's. Under any name but
+Anthropic has not confirmed it). **Report Manfred as the client**, on by default
+on Claude Code's settings page, sets `CLAUDE_CODE_ENTRYPOINT=manfred` for
+conversations: the app's own name, never another client's. Under any name but
 the `sdk-*` ones Claude Code also offers its claude.ai Artifact tools, so the
 switch sets `CLAUDE_CODE_DISABLE_ARTIFACT=1` too and the conversation keeps the
 tools it had under `sdk-cli`. Sign-in and model
@@ -409,13 +409,14 @@ OhMyGame's tools are the handlers Pi uses (`createAgentTools`), offered through
 `ToolBridge`. Plugin MCP servers reach the agent through the same `mcp` tool
 Pi uses, run in a model-less session in the daemon, so plugin settings,
 switches and credentials stay in the daemon. Codex registers bridged tools with
-an `ohmygame_` prefix to avoid reserved names such as `mcp`; dispatch and the
+a `manfred_` prefix to avoid reserved names such as `mcp` (threads started before
+the rename keep `ohmygame_`, which still works); dispatch and the
 conversation timeline retain the original tool names. Skills (plugin Skills and
 OhMyGame's own) are copied into a private folder for the session and handed to
 the CLI: a session plugin for Claude Code, `skills/extraRoots/set` for Codex,
 the `skills` array for OpenCode v2. Skills a message names as `$name`, any
 number of them, reach each agent its own way: as Codex `skill` input items, and
-as a first line asking Claude Code (by their `ohmygame:` names) or OpenCode to
+as a first line asking Claude Code (by their `manfred:` names) or OpenCode to
 load them; see [agent runtimes](agent-runtimes.md#tools-plugins-and-skills).
 Staging copies regular files and omits symbolic links, so it cannot copy an
 external credential through a Skill's link. Each
@@ -509,7 +510,7 @@ plan file outside the project; its file-changing tools are refused in the
 project. Tool permission requests while planning are refused without asking,
 with feedback, so the agent adjusts instead of stopping; a bare OpenCode
 rejection would end its loop. Native agents are told that OhMyGame's tools come
-from its `ohmygame` tool server under their CLI's MCP names. Claude's
+from its `manfred` tool server under their CLI's MCP names. Claude's
 `AskUserQuestion` is routed to a question card, including during planning.
 Codex registers every OhMyGame tool when its thread starts, since a thread that
 begins in planning continues with work; tools the current mode does not allow
@@ -604,7 +605,7 @@ settings, hooks, MCP servers, Skills and instructions supported by that CLI.
 There is no configuration-isolation switch. Stored `isolateUserConfig` values
 from earlier versions are ignored and dropped when settings are next saved.
 OhMyGame adds its tools, project instructions and staged Skills, and selects the
-permission mode. A configured external `ohmygame-studio` MCP
+permission mode. A configured external `manfred-studio` MCP
 connection is disabled inside Claude Code and Codex to avoid reconnecting to the
 same app recursively. Other user MCP servers and notification hooks remain enabled.
 

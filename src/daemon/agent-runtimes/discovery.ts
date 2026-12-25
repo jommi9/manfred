@@ -42,6 +42,7 @@ import {
 } from "./compatibility.js";
 import { OpenCodeDriver } from "./opencode.js";
 import { launchCommand, npmShimTarget } from "./npm-shim.js";
+import { BRIDGE_SERVER_NAME } from "./tool-bridge.js";
 
 const PROBE_TIMEOUT_MS = 15_000;
 /** Starting an ACP session can start the agent's own MCP servers first. */
@@ -648,8 +649,8 @@ async function claudeModels(
       request_id: `init-${id}`,
       request: {
         subtype: "initialize",
-        sdkMcpServers: ["ohmygame"],
-        hooks: { PreToolUse: [{ hookCallbackIds: ["ohmygame-policy"] }] },
+        sdkMcpServers: [BRIDGE_SERVER_NAME],
+        hooks: { PreToolUse: [{ hookCallbackIds: ["manfred-policy"] }] },
       },
     });
   });

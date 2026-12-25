@@ -135,8 +135,8 @@ describe("desktop runtime packaging", () => {
         ) as Configuration;
         const runtimeFiles = [...files, ".ohmygame-node-version"];
         const sharedFiles = {
-          "integrations/skills/ohmygame-studio/SKILL.md":
-            "integrations/skills/ohmygame-studio/SKILL.md",
+          "integrations/skills/manfred-studio/SKILL.md":
+            "integrations/skills/manfred-studio/SKILL.md",
           ".runtime/preinstalled-plugins/skill.txt":
             "preinstalled-plugins/skill.txt",
           "resources/examples/catalog.json": "examples/catalog.json",

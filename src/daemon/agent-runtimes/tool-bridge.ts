@@ -3,8 +3,8 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Check, Errors } from "typebox/value";
 import type { NativeToolResult } from "./native-session.js";
 
-/** The MCP server name the agents know OhMyGame's tools under. */
-export const BRIDGE_SERVER_NAME = "ohmygame";
+/** The MCP server name the agents know the app's tools under, which they repeat to the person. */
+export const BRIDGE_SERVER_NAME = "manfred";
 
 /** Pi's own file and shell tools: every coding agent brings its own, so these are never offered. */
 const AGENT_OWN_TOOLS = new Set([

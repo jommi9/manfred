@@ -1379,7 +1379,7 @@ export function createApp(options: AppOptions = {}) {
   const externalAgentSettings = async (): Promise<ExternalAgentSettings> => ({
     enabled: externalMcp.enabled,
     ...(options.externalMcpLauncher ? { launcher: options.externalMcpLauncher } : {}),
-    skillDirectory: options.externalAgentSkillDirectory ?? path.join(repositoryRoot, "integrations", "skills", "ohmygame-studio"),
+    skillDirectory: options.externalAgentSkillDirectory ?? path.join(repositoryRoot, "integrations", "skills", "manfred-studio"),
     recent: externalMcp.recentClients(),
   });
   /** Skills from the plugins on in the project. */

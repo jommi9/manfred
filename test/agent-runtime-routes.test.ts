@@ -526,7 +526,7 @@ describe("coding agent routes", () => {
     expect(instructions).toMatchObject({ kind: "coding-agent", runtime: "codex-cli" });
     expect(instructions.kind === "coding-agent" && instructions.text).toContain("Do not create or change files for casual conversation");
     // With what every coding agent hears about OhMyGame's tools.
-    expect(instructions.kind === "coding-agent" && instructions.text).toContain("come from its ohmygame tool server");
+    expect(instructions.kind === "coding-agent" && instructions.text).toContain("come from its manfred tool server");
     const images = vi.spyOn(ProviderImages.prototype, "catalog");
     const videos = vi.spyOn(ProviderVideos.prototype, "catalog");
     const audio = vi.spyOn(ProviderAudio.prototype, "catalog");
@@ -668,7 +668,7 @@ describe("coding agent routes", () => {
       expect(selected.every((record) => !record.tokenPresent)).toBe(true);
       // Conversations report OhMyGame by default; sign-in and model checks keep the CLI's own label.
       const conversation = (record: { args: string[] }) => record.args.includes("--append-system-prompt");
-      expect(records.filter(conversation).map((record) => record.entrypoint)).toEqual(["ohmygame"]);
+      expect(records.filter(conversation).map((record) => record.entrypoint)).toEqual(["manfred"]);
       // Claude Code offers its claude.ai Artifact tools to any other name; the session keeps the tools it had.
       expect(records.filter(conversation).map((record) => record.artifactOff)).toEqual(["1"]);
       expect(records.filter((record) => !conversation(record)).every((record) => record.entrypoint === undefined)).toBe(true);
@@ -678,7 +678,7 @@ describe("coding agent routes", () => {
       expect((await call("POST", `${base}/turns`, { prompt: "Again" })).status).toBe(202);
       await vi.waitFor(async () => expect((await call<ConversationDetail>("GET", base)).body.agent.status).toBe("idle"));
       const after = (await readFile(log, "utf8")).trim().split("\n").map((line) => JSON.parse(line)).filter(conversation);
-      expect(after.map((record) => record.entrypoint)).toEqual(["ohmygame", undefined]);
+      expect(after.map((record) => record.entrypoint)).toEqual(["manfred", undefined]);
       expect(after.map((record) => record.artifactOff)).toEqual(["1", undefined]);
       expect((await call("PATCH", "/agent-runtimes/codex-cli", { identifyAsOhMyGame: true })).status).toBe(400);
       const importedDirectory = path.join(dataDirectory, "imported");

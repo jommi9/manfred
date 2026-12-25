@@ -44,7 +44,7 @@ export async function checkCodexCompatibility(
       dynamicTools: [
         {
           type: "function",
-          name: "ohmygame_compatibility_probe",
+          name: "manfred_compatibility_probe",
           description: "Compatibility fixture. No turn will be submitted.",
           inputSchema: { type: "object", properties: {} },
         },
@@ -62,7 +62,7 @@ const REQUEST_TIMEOUT_MS = 60_000;
 export class CodexRequestError extends Error {}
 
 export const CODEX_CLIENT = {
-  name: "ohmygame",
+  name: "manfred",
   title: "Manfred",
   version: "1",
 };

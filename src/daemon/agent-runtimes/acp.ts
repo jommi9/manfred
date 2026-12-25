@@ -25,7 +25,7 @@ import { BRIDGE_SERVER_NAME } from "./tool-bridge.js";
 const PROTOCOL_VERSION = 1;
 /** The error an agent returns when it needs signing in first. */
 const AUTH_REQUIRED = -32000;
-const ACP_CLIENT = { name: "ohmygame", title: "Manfred", version: "1" };
+const ACP_CLIENT = { name: "manfred", title: "Manfred", version: "1" };
 /** The one model of an agent that offers no choice of model. */
 export const ACP_DEFAULT_MODEL = "default";
 
@@ -561,7 +561,7 @@ export class AcpDriver implements NativeDriver {
     if (state.instruct)
       prompt.push({
         type: "text",
-        text: `<ohmygame-instructions>\n${this.context.instructions}${listed ? `\n\n${listed}` : ""}\n</ohmygame-instructions>${state.instruct === "again" ? "\n(These instructions replace any Manfred instructions given earlier in this session.)" : ""}`,
+        text: `<manfred-instructions>\n${this.context.instructions}${listed ? `\n\n${listed}` : ""}\n</manfred-instructions>${state.instruct === "again" ? "\n(These instructions replace any Manfred instructions given earlier in this session.)" : ""}`,
       });
     else if (state.listSkills && listed)
       prompt.push({

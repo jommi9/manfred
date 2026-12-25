@@ -451,7 +451,7 @@ it("serves the public contract from the daemon without the app token", async () 
     params: { protocolVersion: "2025-06-18" },
   });
   expect(initialized.json()).toMatchObject({
-    result: { serverInfo: { name: "ohmygame-studio", version: "1" } },
+    result: { serverInfo: { name: "manfred-studio", version: "1" } },
   });
   const session = initialized.headers["mcp-session-id"] as string;
   const listed = await post(

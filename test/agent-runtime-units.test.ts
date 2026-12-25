@@ -550,9 +550,9 @@ describe("coding agent tool names", () => {
       }),
     ).toEqual({ name: "edit", args: { path: "a.ts" } });
     expect(
-      claudeToolCall("mcp__ohmygame__generate_image", { prompt: "cat" }),
+      claudeToolCall("mcp__manfred__generate_image", { prompt: "cat" }),
     ).toEqual({ name: "generate_image", args: { prompt: "cat" } });
-    expect(openCodeToolCall("ohmygame_canvas_check", {})).toEqual({
+    expect(openCodeToolCall("manfred_canvas_check", {})).toEqual({
       name: "canvas_check",
       args: {},
     });

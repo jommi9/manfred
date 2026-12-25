@@ -404,7 +404,7 @@ async function legacyStoryManifest(
     if (!(await stat(path.join(root, GRAPH_FILE))).isFile()) throw new Error();
   } catch {
     throw new ProjectArchiveError(
-      "The file is not an Manfred project archive.",
+      "The file is not a Manfred project archive.",
     );
   }
   return {
@@ -483,7 +483,7 @@ async function readManifest(
   }
   if (!isRecord(value) || value.format !== PROJECT_ARCHIVE_FORMAT) {
     throw new ProjectArchiveError(
-      "The file is not an Manfred project archive.",
+      "The file is not a Manfred project archive.",
     );
   }
   if (

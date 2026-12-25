@@ -1059,8 +1059,8 @@ try {
       : path.join(repositoryRoot, "resources", "examples")),
     ...(externalMcpLauncher ? { externalMcpLauncher } : {}),
     externalSkillDirectory: app.isPackaged
-      ? path.join(process.resourcesPath, "integrations", "skills", "ohmygame-studio")
-      : path.join(repositoryRoot, "integrations", "skills", "ohmygame-studio"),
+      ? path.join(process.resourcesPath, "integrations", "skills", "manfred-studio")
+      : path.join(repositoryRoot, "integrations", "skills", "manfred-studio"),
     runtimeBin: app.isPackaged
       ? process.platform === "win32"
         ? path.join(process.resourcesPath, "runtime", "node")

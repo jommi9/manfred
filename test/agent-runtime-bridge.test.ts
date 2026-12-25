@@ -105,13 +105,13 @@ console.log("opencode v2.1.0");
       response.end("{}");
       return;
     }
-    if (route === "/api/experimental/mcp/ohmygame") {
+    if (route === "/api/experimental/mcp/manfred") {
       expect(body.config.codemode).toBe(false);
       tokens.push(body.config.headers.Authorization);
-      response.end(JSON.stringify({ ohmygame: { status: "connected" } }));
+      response.end(JSON.stringify({ manfred: { status: "connected" } }));
       return;
     }
-    if (route === "/api/experimental/mcp/ohmygame/connect") {
+    if (route === "/api/experimental/mcp/manfred/connect") {
       if (holdConnection) {
         pendingConnection = response;
         return;
@@ -121,7 +121,7 @@ console.log("opencode v2.1.0");
     if (route === "/api/mcp")
       return response.end(
         JSON.stringify({
-          data: [{ name: "ohmygame", status: { status: "connected" } }],
+          data: [{ name: "manfred", status: { status: "connected" } }],
         }),
       );
     if (route?.endsWith("/prompt")) {
@@ -407,7 +407,7 @@ it.skipIf(process.platform === "win32")(
     await expect.poll(f.prompts).toBe(1);
     f.emit("session.tool.input.started", {
       id: "native-tool",
-      name: "ohmygame_echo_tool",
+      name: "manfred_echo_tool",
       assistantMessageID: "assistant",
     });
     f.emit("session.tool.called", {
@@ -417,7 +417,7 @@ it.skipIf(process.platform === "win32")(
     });
     f.emit("permission.asked", {
       id: "tool-permission",
-      action: "ohmygame_echo_tool",
+      action: "manfred_echo_tool",
       resources: ["*"],
       source: { type: "tool", id: "native-tool", messageID: "assistant" },
     });

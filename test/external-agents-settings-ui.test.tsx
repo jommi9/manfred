@@ -36,7 +36,7 @@ beforeEach(() => {
       args: [],
       env: {},
     },
-    skillDirectory: "/Applications/OhMyGame.app/Contents/Resources/skills/ohmygame-studio",
+    skillDirectory: "/Applications/OhMyGame.app/Contents/Resources/skills/manfred-studio",
   };
 });
 afterEach(async () => {
@@ -63,10 +63,10 @@ it("lets other agents use OhMyGame and shows how to add it to each client", asyn
     block.querySelector("code")?.textContent,
   ]);
   expect(snippets).toEqual([
-    ["Claude Code", 'claude mcp add --scope user ohmygame-studio -- "/Users/me/Library/Application Support/OhMyGame/bin/ohmygame-mcp"'],
-    ["Codex", 'codex mcp add ohmygame-studio -- "/Users/me/Library/Application Support/OhMyGame/bin/ohmygame-mcp"'],
+    ["Claude Code", 'claude mcp add --scope user manfred-studio -- "/Users/me/Library/Application Support/OhMyGame/bin/ohmygame-mcp"'],
+    ["Codex", 'codex mcp add manfred-studio -- "/Users/me/Library/Application Support/OhMyGame/bin/ohmygame-mcp"'],
     ["DeepSeek Harness and other MCP clients · Command", "/Users/me/Library/Application Support/OhMyGame/bin/ohmygame-mcp"],
-    ["Skill (optional) · copy into ~/.claude/skills or ~/.agents/skills", "/Applications/OhMyGame.app/Contents/Resources/skills/ohmygame-studio"],
+    ["Skill (optional) · copy into ~/.claude/skills or ~/.agents/skills", "/Applications/OhMyGame.app/Contents/Resources/skills/manfred-studio"],
   ]);
 });
 

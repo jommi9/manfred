@@ -12,7 +12,7 @@ import { pluginPackageFiles, type PluginTemplatePart } from "../shared/plugin-te
 
 const SKILL = `---
 name: plugin-creator
-description: Creates or changes an Manfred plugin, such as Skills, a panel, commands, agent tools or an MCP service, then checks it and hands it over to install. Use when the person asks for a plugin, or for a Skill, panel, tool or integration they want to keep for their projects.
+description: Creates or changes a Manfred plugin, such as Skills, a panel, commands, agent tools or an MCP service, then checks it and hands it over to install. Use when the person asks for a plugin, or for a Skill, panel, tool or integration they want to keep for their projects.
 ---
 
 # Manfred plugin creator

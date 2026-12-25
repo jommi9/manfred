@@ -5,11 +5,14 @@ export const EXTERNAL_MCP_PATH = "/external-mcp";
 export const EXTERNAL_MCP_CONTRACT_VERSION = 1;
 
 /**
- * The name clients register OhMyGame under. It differs from the `ohmygame`
+ * The name clients register OhMyGame under. It differs from the `manfred`
  * server OhMyGame gives the coding agents it runs, so a CLI that loads both
  * never confuses one for the other.
  */
-export const EXTERNAL_MCP_SERVER_NAME = "ohmygame-studio";
+export const EXTERNAL_MCP_SERVER_NAME = "manfred-studio";
+
+/** Every name the server may be registered under; a client added before the rename keeps `ohmygame-studio`. */
+export const EXTERNAL_MCP_SERVER_NAMES = [EXTERNAL_MCP_SERVER_NAME, "ohmygame-studio"] as const;
 
 /** Absolute folders the client works in, as a JSON array; the launcher sends the client's MCP roots. */
 export const EXTERNAL_MCP_ROOTS_HEADER = "x-ohmygame-roots";
@@ -41,7 +44,7 @@ export interface ExternalMcpClientActivity {
 export interface ExternalAgentSettings {
   enabled: boolean;
   launcher?: ExternalMcpLauncher;
-  /** The `ohmygame-studio` Skill folder, for copying into a client by hand. */
+  /** The `manfred-studio` Skill folder, for copying into a client by hand. */
   skillDirectory?: string;
   recent?: ExternalMcpClientActivity[];
 }

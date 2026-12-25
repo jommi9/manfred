@@ -94,7 +94,7 @@ const OWN_TOOLS: BridgeTool[] = [
   {
     name: "open_project",
     description:
-      "Use an Manfred project for the rest of this session, chosen by its ID or by a folder inside its workspace.",
+      "Use a Manfred project for the rest of this session, chosen by its ID or by a folder inside its workspace.",
     inputSchema: {
       type: "object",
       properties: {

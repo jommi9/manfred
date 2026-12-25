@@ -344,7 +344,7 @@ export function createAgentTools(
     // The Plugin Builder's own projects hand a draft over with plugin_manage instead.
     name: "install_plugin",
     label: "Install Plugin",
-    description: "Validate and install an Manfred plugin directory from the current workspace. Use this after creating or updating a plugin with the plugin-creator skill.",
+    description: "Validate and install a Manfred plugin directory from the current workspace. Use this after creating or updating a plugin with the plugin-creator skill.",
     parameters: Type.Object({
       path: Type.String({ minLength: 1, description: "Plugin directory relative to the current workspace" }),
     }),

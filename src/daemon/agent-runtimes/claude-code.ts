@@ -19,7 +19,7 @@ import type {
 import { AgentProcess, processFailure } from "./process.js";
 import { BRIDGE_SERVER_NAME } from "./tool-bridge.js";
 import { GENERATION_TOOL_NAMES } from "../agent-tools.js";
-import { EXTERNAL_MCP_SERVER_NAME } from "../../shared/external-mcp.js";
+import { EXTERNAL_MCP_SERVER_NAMES } from "../../shared/external-mcp.js";
 import {
   BridgeResults,
   number,
@@ -36,7 +36,7 @@ import { cliProbeError, runtimeStartupError } from "./compatibility.js";
 
 const CONTROL_TIMEOUT_MS = 30_000;
 // The plugin each session's Skills reach Claude Code in.
-const SESSION_PLUGIN = "ohmygame";
+const SESSION_PLUGIN = "manfred";
 
 /**
  * Claude Code can launch subagents and shells in the background, and
@@ -307,7 +307,7 @@ export class ClaudeCodeDriver implements NativeDriver {
     if (this.#mode(false) === "bypassPermissions")
       args.push("--allow-dangerously-skip-permissions");
     // Avoid recursively reconnecting to OhMyGame through the person's own MCP config.
-    args.push("--disallowedTools", `mcp__${EXTERNAL_MCP_SERVER_NAME}`);
+    args.push("--disallowedTools", ...EXTERNAL_MCP_SERVER_NAMES.map((name) => `mcp__${name}`));
     if (!context.sealed && context.skillDirectories.length) {
       // Skills reach Claude Code as a plugin of this session's own.
       const skills = stagedSkillsRoot(

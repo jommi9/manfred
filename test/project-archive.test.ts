@@ -658,7 +658,7 @@ describe("project archive import", () => {
     [
       "no manifest",
       { "index.html": "game" },
-      "not an Manfred project archive",
+      "not a Manfred project archive",
     ],
     [
       "another format",
@@ -668,7 +668,7 @@ describe("project archive import", () => {
           version: 1,
         }),
       },
-      "not an Manfred project archive",
+      "not a Manfred project archive",
     ],
     [
       "a newer format version",

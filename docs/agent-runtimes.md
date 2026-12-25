@@ -436,7 +436,7 @@ A message names Skills as `$name`, anywhere and any number; only names the
 agent has count. The message stays as written, and each agent gets the named
 Skills its own way: Pi a `<skill>` block per Skill before the message (the
 block Pi writes for `/skill:`, which takes only one), Codex a `skill` input
-item with the staged `SKILL.md`, and Claude Code (`ohmygame:<name>`, the
+item with the staged `SKILL.md`, and Claude Code (`manfred:<name>`, the
 session plugin's names) and OpenCode a first line asking them to load the
 Skills with their own tool. A Skill that was not staged for the session, such
 as one of the project's own, is asked for in words by its own name. A restored
@@ -526,7 +526,7 @@ OhMyGame still supplies tools, project instructions, staged Skills and the
 selected permission mode. Active plugins' static instructions are included
 before the person's own instructions. Plugin tool gates cover OhMyGame's
 bridge tools and individual calls through its MCP adapter; the native CLI's own file/shell tools keep its original permission policy. Claude Code and Codex suppress only the external
-`ohmygame-studio` MCP connection to avoid recursion; personal MCP servers and
+`manfred-studio` MCP connection to avoid recursion; personal MCP servers and
 notification hooks remain enabled. See
 [configuration behavior](coding-agents.md#environment-and-isolation) for the
 runtime details.

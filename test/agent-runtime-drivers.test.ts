@@ -450,7 +450,7 @@ describe("Claude Code adapter", () => {
     for (const skills of [[name, "project-skill"], undefined])
       await driver.runTurn({ text: "work", images: [], readOnly: false, ...(skills ? { skills } : {}) }, recordingSink().sink, new AbortController().signal);
     expect(sent).toEqual([
-      [{ type: "text", text: `Load and follow these Skills before you answer: ohmygame:${name}, project-skill.\n\nwork` }],
+      [{ type: "text", text: `Load and follow these Skills before you answer: manfred:${name}, project-skill.\n\nwork` }],
       [{ type: "text", text: "work" }],
     ]);
   });
@@ -570,7 +570,7 @@ describe("Claude Code adapter", () => {
     );
     expect(asked.answer).toEqual({ behavior: "deny", message: expect.stringContaining("Only the tools Manfred provides") });
     expect(asked.asked).toEqual([]);
-    expect((await claudeRequest(hook("mcp__ohmygame__echo_tool"), false, () => "allow", sealed)).answer).toEqual({});
+    expect((await claudeRequest(hook("mcp__manfred__echo_tool"), false, () => "allow", sealed)).answer).toEqual({});
   });
 
   it("follows Claude Code into default mode when the model has no auto mode", async () => {
@@ -1001,7 +1001,7 @@ describe("Claude Code adapter", () => {
             {
               type: "tool_use",
               id: "toolu_1",
-              name: "mcp__ohmygame__echo_tool",
+              name: "mcp__manfred__echo_tool",
               input: { value: "x" },
             },
             {
@@ -1030,15 +1030,15 @@ describe("Claude Code adapter", () => {
       expect(
         await ask(cli, {
           subtype: "can_use_tool",
-          tool_name: "mcp__ohmygame__echo_tool",
-          mcp_server: { name: "ohmygame" },
+          tool_name: "mcp__manfred__echo_tool",
+          mcp_server: { name: "manfred" },
           input: { value: "x" },
           tool_use_id: "toolu_1",
         }),
       ).toMatchObject({ behavior: "allow" });
       const mcp = await ask(cli, {
         subtype: "mcp_message",
-        server_name: "ohmygame",
+        server_name: "manfred",
         message: {
           jsonrpc: "2.0",
           id: 7,
@@ -1060,7 +1060,7 @@ describe("Claude Code adapter", () => {
       // Claude Code runs an MCP tool beside others only if it is marked read-only.
       const listed = await ask(cli, {
         subtype: "mcp_message",
-        server_name: "ohmygame",
+        server_name: "manfred",
         message: { jsonrpc: "2.0", id: 8, method: "tools/list" },
       });
       expect(
@@ -1161,7 +1161,7 @@ describe("Claude Code adapter", () => {
         "--effort",
         "high",
         "--disallowedTools",
-        "mcp__ohmygame-studio",
+        "mcp__manfred-studio",
         "--append-system-prompt",
         "Project instructions",
       ]),
@@ -1240,7 +1240,7 @@ describe("Claude Code adapter", () => {
     expect(clis[0]!.args).not.toContain("--strict-mcp-config");
     // The person's own configuration may connect Claude Code to OhMyGame from outside.
     expect(clis[0]!.args).toEqual(
-      expect.arrayContaining(["--disallowedTools", "mcp__ohmygame-studio"]),
+      expect.arrayContaining(["--disallowedTools", "mcp__manfred-studio", "mcp__ohmygame-studio"]),
     );
   });
 
@@ -1775,7 +1775,7 @@ describe("Codex adapter", () => {
       ).toEqual({ status: "completed" });
     expect(threads).toHaveLength(1);
     expect(threads[0]!.dynamicTools).toEqual([
-      expect.objectContaining({ name: "ohmygame_echo_tool" }),
+      expect.objectContaining({ name: "manfred_echo_tool" }),
     ]);
   });
 
@@ -1961,7 +1961,7 @@ describe("Codex adapter", () => {
       ephemeral: true,
     });
     expect(started).not.toHaveProperty("developerInstructions");
-    expect((started.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(["ohmygame_echo_tool"]);
+    expect((started.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(["manfred_echo_tool"]);
     expect(started.config).toMatchObject({
       "features.shell_tool": false,
       "features.unified_exec": false,
@@ -2012,6 +2012,8 @@ describe("Codex adapter", () => {
                 config: {
                   mcp_servers: {
                     personal: { command: "x" },
+                    "manfred-studio": { command: "ohmygame-mcp" },
+                    // Added before the server was renamed.
                     "ohmygame-studio": { command: "ohmygame-mcp" },
                   },
                 },
@@ -2038,6 +2040,7 @@ describe("Codex adapter", () => {
       recordingSink().sink,
       new AbortController().signal,
     );
+    expect(config["mcp_servers.manfred-studio.enabled"]).toBe(false);
     expect(config["mcp_servers.ohmygame-studio.enabled"]).toBe(false);
     expect(config).not.toHaveProperty("mcp_servers.personal.enabled");
     expect(config).not.toHaveProperty("notify");
@@ -2473,7 +2476,7 @@ describe("Codex adapter", () => {
         item: {
           type: "dynamicToolCall",
           id: "call-1",
-          tool: `ohmygame_${toolName}`,
+          tool: `manfred_${toolName}`,
           arguments: { value: "y" },
         },
       });
@@ -2481,6 +2484,15 @@ describe("Codex adapter", () => {
         await fromServer(cli, "item/tool/call", {
           ...turn,
           callId: "call-1",
+          tool: `manfred_${toolName}`,
+          arguments: { value: "y" },
+        }),
+      ).toEqual(toolResult);
+      // A thread started before the rename keeps its tools' former names.
+      expect(
+        await fromServer(cli, "item/tool/call", {
+          ...turn,
+          callId: "call-former",
           tool: `ohmygame_${toolName}`,
           arguments: { value: "y" },
         }),
@@ -2490,7 +2502,7 @@ describe("Codex adapter", () => {
         item: {
           type: "dynamicToolCall",
           id: "call-1",
-          tool: `ohmygame_${toolName}`,
+          tool: `manfred_${toolName}`,
           ...toolResult,
         },
       });
@@ -2563,7 +2575,7 @@ describe("Codex adapter", () => {
       config: {},
     });
     expect(thread.dynamicTools).toEqual([
-      expect.objectContaining({ type: "function", name: `ohmygame_${toolName}` }),
+      expect.objectContaining({ type: "function", name: `manfred_${toolName}` }),
     ]);
     const turn = requests.find(
       (request) => request.method === "turn/start",
@@ -2690,7 +2702,7 @@ describe("OpenCode adapter", () => {
       if (route === "/api/mcp")
         return reply({
           data: [
-            { name: "ohmygame", status: { status: "connected" } },
+            { name: "manfred", status: { status: "connected" } },
             { name: "chrome devtools", status: { status: "connected" } },
           ],
         });
@@ -2707,7 +2719,7 @@ describe("OpenCode adapter", () => {
         return reply({ data: [{ id: "build" }] });
       if (route === "/api/agent")
         return reply({
-          data: ["build", "plan", ...(ctx.sealed ? ["ohmygame-sealed"] : [])].map((id) => ({ id })),
+          data: ["build", "plan", ...(ctx.sealed ? ["manfred-sealed"] : [])].map((id) => ({ id })),
         });
       if (route === "/api/session" && request.method === "POST")
         return reply({ data: { id: "ses_1" } });
@@ -3095,14 +3107,14 @@ describe("OpenCode adapter", () => {
     const env = f.clis[0]!.env;
     expect(env).toMatchObject({ OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
-    const agent = config.agent["ohmygame-sealed"];
+    const agent = config.agent["manfred-sealed"];
     expect(agent).toMatchObject({ mode: "primary", prompt: "Project instructions" });
     // Its own tools are denied by name: a "*" rule would drop OhMyGame's MCP tools too.
     expect(agent.permission).toMatchObject({ bash: "deny", shell: "deny", read: "deny", edit: "deny", webfetch: "deny", task: "deny" });
     expect(Object.keys(agent.permission)).not.toContain("*");
-    expect(Object.keys(agent.permission).some((name) => name.startsWith("ohmygame"))).toBe(false);
+    expect(Object.keys(agent.permission).some((name) => name.startsWith("manfred"))).toBe(false);
     expect(config).not.toHaveProperty("instructions");
-    expect(f.sent.find((r) => r.route.endsWith("/agent") && r.method === "POST")?.body).toEqual({ agent: "ohmygame-sealed" });
+    expect(f.sent.find((r) => r.route.endsWith("/agent") && r.method === "POST")?.body).toEqual({ agent: "manfred-sealed" });
     // Nothing is asked and nothing allowed beyond the bridge.
     expect(recorded.asked).toEqual([]);
     // An ephemeral turn leaves no session behind.
@@ -3455,7 +3467,7 @@ describe("ACP adapter", () => {
         );
         update({ sessionUpdate: "tool_call_update", toolCallId: "t2", status: "completed" });
         // One named the way MCP clients prefix tools needs no permission.
-        update({ sessionUpdate: "tool_call", toolCallId: "t3", title: "mcp__ohmygame__echo_tool", kind: "other" });
+        update({ sessionUpdate: "tool_call", toolCallId: "t3", title: "mcp__manfred__echo_tool", kind: "other" });
         expect(await ask({ toolCall: { toolCallId: "t3" }, options: permissionOptions })).toEqual({
           outcome: { outcome: "selected", optionId: "yes" },
         });
@@ -3493,7 +3505,7 @@ describe("ACP adapter", () => {
       mcpServers: [
         {
           type: "http",
-          name: "ohmygame",
+          name: "manfred",
           url: "http://127.0.0.1:1/agent-runtime-bridge/mcp",
           headers: [{ name: "Authorization", value: "Bearer tok" }],
         },
@@ -3521,9 +3533,9 @@ describe("ACP adapter", () => {
       'toolCall:t1:bash:{"command":"npm test","description":"Run tests"}',
       "toolStarted:t1",
       "toolResult:t1:false",
-      'toolCall:ohmygame:echo_tool:7:echo_tool:{"value":"hi"}',
-      "toolStarted:ohmygame:echo_tool:7",
-      "toolResult:ohmygame:echo_tool:7:false",
+      'toolCall:manfred:echo_tool:7:echo_tool:{"value":"hi"}',
+      "toolStarted:manfred:echo_tool:7",
+      "toolResult:manfred:echo_tool:7:false",
       "usage:0:0:200000:1200",
     ]);
     expect(recording.results.get("t1")?.result.content).toEqual([{ type: "text", text: "ok" }]);
@@ -3577,8 +3589,8 @@ describe("ACP adapter", () => {
       prompt: async ({ ask, reply }) => {
         answers.push(await ask({ toolCall: { toolCallId: "w", title: "Write file", kind: "edit" }, options: permissionOptions }));
         // A call of its own named like one of OhMyGame's tools is still refused.
-        answers.push(await ask({ toolCall: { toolCallId: "s", title: "mcp__ohmygame__echo_tool", kind: "edit" }, options: permissionOptions }));
-        answers.push(await ask({ toolCall: { toolCallId: "b", title: "mcp__ohmygame__echo_tool", kind: "other" }, options: permissionOptions }));
+        answers.push(await ask({ toolCall: { toolCallId: "s", title: "mcp__manfred__echo_tool", kind: "edit" }, options: permissionOptions }));
+        answers.push(await ask({ toolCall: { toolCallId: "b", title: "mcp__manfred__echo_tool", kind: "other" }, options: permissionOptions }));
         reply({ stopReason: "end_turn" });
       },
     });

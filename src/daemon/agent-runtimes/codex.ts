@@ -40,11 +40,13 @@ import { runtimeStartupError } from "./compatibility.js";
 import { importCodexImage } from "./codex-images.js";
 import { BRIDGE_SERVER_NAME } from "./tool-bridge.js";
 import { skillInstruction } from "./skills.js";
-import { EXTERNAL_MCP_SERVER_NAME } from "../../shared/external-mcp.js";
+import { EXTERNAL_MCP_SERVER_NAMES } from "../../shared/external-mcp.js";
 
 /** A turn on a shared server must stop on its own: the process outlives the conversation. */
 const INTERRUPT_TIMEOUT_MS = 5_000;
 const TOOL_PREFIX = `${BRIDGE_SERVER_NAME}_`;
+/** The prefix before the tools were named after Manfred. A thread keeps the tools it started with, so it never goes. */
+const FORMER_TOOL_PREFIX = "ohmygame_";
 
 /**
  * What one turn's usage reports add up to, for the figures its final message
@@ -884,7 +886,8 @@ export class CodexDriver implements NativeDriver {
   #bridgeToolName(tool: unknown): string {
     const name = String(tool ?? "");
     // Existing native threads may still call the original unprefixed names.
-    return name.startsWith(TOOL_PREFIX) ? name.slice(TOOL_PREFIX.length) : name;
+    const prefix = [TOOL_PREFIX, FORMER_TOOL_PREFIX].find((prefix) => name.startsWith(prefix));
+    return prefix ? name.slice(prefix.length) : name;
   }
 
   async #request(
@@ -1065,9 +1068,9 @@ async function codexConfig(
 ): Promise<Record<string, unknown>> {
   const config = await readCodexConfig(server, workspacePath);
   // Avoid recursively reconnecting to OhMyGame through the person's own MCP config.
-  return record(record(config?.mcp_servers)?.[EXTERNAL_MCP_SERVER_NAME])
-    ? { [`mcp_servers.${EXTERNAL_MCP_SERVER_NAME}.enabled`]: false }
-    : {};
+  const servers = record(config?.mcp_servers);
+  return Object.fromEntries(EXTERNAL_MCP_SERVER_NAMES.filter((name) => record(servers?.[name]))
+    .map((name) => [`mcp_servers.${name}.enabled`, false]));
 }
 
 /** What Codex asks to be allowed, for the approval card; undefined for other requests. */
