@@ -1,5 +1,6 @@
 import type { ProjectType } from "./contracts.js";
 import type { GameRecordingSaved } from "./game-recording.js";
+import type { MenuPicture, MenuReport } from "./menu-check.js";
 import type { PlaytestTrialAction, PlaytestTrialReport } from "./playtest-trials.js";
 
 export interface PlaytestViewport {
@@ -19,8 +20,9 @@ export type GameUseDeterminismCapability = "snapshot" | "reset" | "seed" | "step
  * captures frame N, so it shows that run, not what the session shows now.
  * `actTogether` runs several sessions' actions at the same time, as players of
  * one multiplayer game, and can sample every session's game state on the way.
+ * `checkMenus`, on trial, presses through the game's menus by itself.
  */
-export const GAME_USE_OPERATIONS = ["open", "inspect", "act", "actTogether", "capture", "captureFrame", "recordStart", "recordStop", "close"] as const;
+export const GAME_USE_OPERATIONS = ["open", "inspect", "act", "actTogether", "checkMenus", "capture", "captureFrame", "recordStart", "recordStop", "close"] as const;
 export type GameUseOperation = (typeof GAME_USE_OPERATIONS)[number];
 /** Operations a plugin's project type may declare; `open` and `close` it always has. */
 export const PLUGIN_GAME_USE_OPERATIONS = ["inspect", "act", "capture", "captureFrame"] as const;
@@ -227,6 +229,8 @@ export type PlaytestRequest =
   | { operation: "act"; sessionId: string; actions: PlaytestAction[] }
   /** `samples` are milliseconds after the start, in increasing order. */
   | { operation: "actTogether"; players: PlaytestPlayerActions[]; samples?: number[] }
+  /** On trial, the web runtime: loads the game again as a new player's, and once more at the end. */
+  | { operation: "checkMenus"; sessionId: string; seconds: number }
   | { operation: "capture"; sessionId: string }
   | { operation: "captureFrame"; sessionId: string; frame: number }
   /** `title` names the recording in the Library; the agent's are "Agent playtest". */
@@ -245,6 +249,7 @@ export type PlaytestResult =
   | { operation: "act"; snapshot: GameUseSnapshot }
   /** One snapshot per player, in the request's order. */
   | { operation: "actTogether"; snapshots: GameUseSnapshot[]; timing: PlaytestTogetherTiming; samples?: PlaytestStateSample[] }
+  | { operation: "checkMenus"; sessionId: string; report: MenuReport; pictures: MenuPicture[] }
   | { operation: "capture"; capture: PlaytestCapture }
   | { operation: "captureFrame"; capture: PlaytestCapture }
   | { operation: "recordStart"; sessionId: string; maxSeconds: number }

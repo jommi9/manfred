@@ -13,11 +13,14 @@ delete environment.ELECTRON_RUN_AS_NODE;
 try {
   const driver = path.join(directory, "driver.cjs");
   await build({ entryPoints: [path.join(root, "src/desktop/playtest-driver.ts")], outfile: driver, bundle: true, platform: "node", format: "cjs", external: ["electron"], logLevel: "warning" });
-  const child = spawn(createRequire(import.meta.url)("electron"), [path.join(import.meta.dirname, "playtest-trials-check.cjs"), directory, driver], { stdio: "inherit", env: environment });
-  process.exitCode = await new Promise((resolve, reject) => {
+  const run = (script) => new Promise((resolve, reject) => {
+    const child = spawn(createRequire(import.meta.url)("electron"), [path.join(import.meta.dirname, script), directory, driver], { stdio: "inherit", env: environment });
     child.once("error", reject);
     child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });
+  const scripts = ["playtest-trials-check.cjs", "menu-check-check.cjs"].filter((script) => !process.argv[2] || script.startsWith(process.argv[2]));
+  // One after the other: both measure time.
+  for (const script of scripts) process.exitCode = await run(script) || process.exitCode;
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

@@ -3,7 +3,7 @@
  * playtest uses it, with whether it helped, and stays on trial until a person
  * decides to keep or remove it. See docs/runtime.md#abilities-on-trial.
  */
-export const PLAYTEST_TRIALS = ["freeze", "hold", "moments", "playUntil"] as const;
+export const PLAYTEST_TRIALS = ["freeze", "hold", "moments", "playUntil", "menus"] as const;
 export type PlaytestTrial = (typeof PLAYTEST_TRIALS)[number];
 
 export const HOLD_MAX_KEYS = 6;

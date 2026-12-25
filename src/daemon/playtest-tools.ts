@@ -22,6 +22,7 @@ import {
   type PlaytestStateSample,
   type PlaytestTogetherTiming,
 } from "../shared/playtest.js";
+import { MENU_CHECK_DEFAULT_SECONDS, MENU_CHECK_MAX_SECONDS, type MenuPicture, type MenuReport } from "../shared/menu-check.js";
 import {
   actionTrial,
   HOLD_MAX_KEYS,
@@ -140,6 +141,7 @@ const fullParameters = Type.Object({
   samples: Type.Optional(Type.Array(Type.Integer())),
   frame: Type.Optional(Type.Integer()),
   freeze: Type.Optional(Type.Boolean()),
+  seconds: Type.Optional(Type.Integer()),
   verdicts: Type.Optional(verdictsSchema),
 });
 type GameUseToolInput = typeof fullParameters;
@@ -177,6 +179,7 @@ function gameUseParameters(
     ...(frame ? { frame: Type.Optional(Type.Integer({ minimum: 1, maximum: frame, description: "The frame captureFrame runs the game to from its start; required for captureFrame" })) } : {}),
     ...(trials ? {
       freeze: Type.Optional(Type.Boolean({ description: "On trial, for open: the game stands still between your calls and runs only while an act does, so nothing happens while you think" })),
+      seconds: Type.Optional(Type.Integer({ minimum: 10, maximum: MENU_CHECK_MAX_SECONDS, description: `For checkMenus: the longest it presses, ${MENU_CHECK_DEFAULT_SECONDS} if left out` })),
       verdicts: Type.Optional(verdictsSchema),
     } : {}),
   }, { additionalProperties: false }) as unknown as GameUseToolInput;
@@ -256,6 +259,7 @@ export function createGameUseTool(
           "For a multiplayer game, open one session per player: each is a separate browser and so a separate guest. Use actTogether to give several players input at the same time, such as moving toward each other, and samples to compare every player's game state while they move; act moves one player while the others wait",
           "Capture screenshots for Canvas or WebGL verification and close playtest sessions when finished",
           "Some of game_use is on trial: freeze on open, and the actions hold, saveMoment, goToMoment and playUntil. Use one where it fits, not to try it out. freeze suits a game that goes on while you think, but not multiplayer or a recording; playUntil saves looking again and again. When you close a session that used any, give a verdict for each, and say so plainly when one didn't help: they are kept or removed on that record",
+          "checkMenus is on trial too. It loads the game as a new player's, presses every button it finds, and tries phone sizes, the keyboard, double presses and whether settings stay; it reports each screen, where buttons lead, and problems, with small pictures of the screens. Use it when asked to test menus, buttons or settings, instead of pressing them one by one. Look into problems with sure: false before calling them bugs, and judge from the pictures what it can't: labels, which button stands out, and whether the menu suits the game. Buttons in notPressed are yours to weigh; it reads only real page elements, not menus drawn in a canvas",
           "Record video only when the person asks for a clip or a video of the game: recordStart, then act, then recordStop. A recording lasts at most 60 seconds, goes to the Library, and is not something you can watch, so use screenshots for your own verification",
         ],
     parameters: catalog ? catalogParameters : plugin ? pluginParameters(driver, maxFrame) : parameters,
@@ -337,6 +341,12 @@ export function createGameUseTool(
         return playersResult(result.snapshots, result.timing, result.samples);
       }
       const sessionId = requiredSessionId(input.operation, input.sessionId);
+      if (input.operation === "checkMenus") {
+        const seconds = input.seconds ?? MENU_CHECK_DEFAULT_SECONDS;
+        const result = await onTrial([{ session: sessionId, trials: ["menus"] }], () => driver.request({ operation: "checkMenus", sessionId, seconds }, signal));
+        if (result.operation !== "checkMenus") throw new Error("Unexpected game use response");
+        return menusResult(result.report, result.pictures);
+      }
       const actions = input.operation === "inspect" ? [] : supportedActions(driver, requiredActions(input.actions));
       const result = input.operation === "inspect"
         ? await driver.request({ operation: "inspect", sessionId }, signal)
@@ -393,6 +403,19 @@ function captureResult(capture: PlaytestCapture) {
       { type: "image" as const, data: capture.data, mimeType: capture.mediaType },
     ],
     details: { playtestCapture: { ...capture, data: undefined } },
+  };
+}
+
+function menusResult(report: MenuReport, pictures: MenuPicture[]) {
+  return {
+    content: [
+      { type: "text" as const, text: JSON.stringify(report) },
+      ...pictures.flatMap((picture) => [
+        { type: "text" as const, text: `Screen ${picture.screen}` },
+        { type: "image" as const, data: picture.data, mimeType: picture.mediaType },
+      ]),
+    ],
+    details: { menuCheck: report },
   };
 }
 

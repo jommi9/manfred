@@ -58,6 +58,18 @@ describe("game_use abilities on trial", () => {
     expect(await events()).toEqual([]);
   });
 
+  it("records a menu check, and gives the agent its report and pictures", async () => {
+    const { driver, call, requests } = game();
+    const request = driver.request.bind(driver);
+    driver.request = async (input) => {
+      const result = await request(input);
+      return input.operation === "checkMenus" ? { operation: "checkMenus", sessionId: input.sessionId, report: { screens: [], problems: [], pressed: 3, notPressed: [], seconds: 1 }, pictures: [{ screen: 1, mediaType: "image/jpeg", data: "AA==" }] } : result;
+    };
+    expect(JSON.parse(await call({ operation: "checkMenus", sessionId: "s1" }))).toMatchObject({ pressed: 3 });
+    expect(requests[0]).toEqual({ operation: "checkMenus", sessionId: "s1", seconds: 90 });
+    await expect(call({ operation: "close", sessionId: "s1" })).rejects.toThrow("verdicts for menus");
+  });
+
   it("records how one failed, but not a turn that was stopped", async () => {
     const { call, fail } = game();
     fail(new Error("no state"));

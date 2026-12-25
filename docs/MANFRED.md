@@ -52,7 +52,7 @@ Two trends shape every design choice (captured 29 Nov 2026):
 | Desktop low-memory mode | Shipped (`9a0f94fc`) | Opt-in aggressive low-memory launch profile (`--low-memory` / `OHMYGAME_LOW_MEMORY=1` / Settings switch) across Electron shell, daemon, preview, and browser views |
 | Game design skill | Built (`feat/game-design-skill`) | App-owned `skills/game-design/` (adapted from Summer Engine's MIT `game-design` skill) for design reviews and interviews, with `references/player-evidence.md` reading playtest notes and friends' notes as evidence, writing a playtest link's question, and comparing versions through tuning and uploads |
 | Debug and editor skills | Built (`feat/game-design-skill`) | App-owned `skills/debug-game/` (Summer's root-cause and proof method, rebuilt on notes, preview errors, `game_use` and **Play from here**) and `skills/using-manfred/` (where things are in the editor, by their real labels) |
-| Agent playtest trials | On trial | `game_use` can freeze between calls, hold several keys, go to a saved moment and play until something happens; each stays only if it proves useful ([how that is decided](runtime.md#abilities-on-trial)) |
+| Agent playtest trials | On trial | `game_use` can freeze between calls, hold several keys, go to a saved moment, play until something happens and press through the menus by itself; each stays only if it proves useful ([how that is decided](runtime.md#abilities-on-trial)) |
 | Playtests in browser mode | Built | `start:web` starts a hidden Electron game window when an agent first uses `game_use` and stops it a minute after the last game closes ([how](runtime.md#playtests-in-browser-mode)) |
 
 ## Plan (next candidates)

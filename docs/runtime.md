@@ -593,6 +593,7 @@ and plugin runtimes don't, so nothing comes to rely on them.
 | `hold` | An action that holds up to six keys together, drags the mouse, or both, for at most 5 seconds |
 | `moments` | `saveMoment` keeps the game's state in `.ohmygame/local/moments/`, and `goToMoment` puts it back, in later playtests too, or goes to a playtest note's state as `note:<id>`. Needs [`__OHMYGAME_STATE__` and `__OHMYGAME_RESTORE__`](preview-runtime.md#going-back-to-a-moment) |
 | `playUntil` | An action that lets the game run, holding keys if given, for at most 20 seconds, until text is on the page, a value in the game's state is met or stops changing, or the console has a new error. After an error the rest of the `act` is skipped. State comes from the bridge's `snapshot`, else `__OHMYGAME_STATE__`; only the page's own, not a child frame's |
+| `menus` | The `checkMenus` operation presses through the game's menus by itself, for `seconds` (90 if left out, at most 180), and reports each screen, where its buttons lead, and problems: errors, buttons that do nothing, screens with no way back, buttons covered or off screen at phone sizes, keyboard reach, fields that lose letters, settings that aren't kept, and double presses. `sure: false` marks what may be meant. It comes with small pictures of up to 8 screens. It loads the game as a new player's, with the session's own storage cleared, and again at the end. Buttons that leave the game, or whose name says they delete, buy, sign in or send, are listed and not pressed. It reads page elements only, not menus drawn in a canvas or inside a frame, and needs a session opened without `freeze` |
 
 Each playtest's use, failures and verdicts are appended to `playtest-trials.jsonl`
 in the app's data folder and go nowhere else. A session that used one is asked
@@ -610,7 +611,7 @@ decides, after reading the reasons:
 - **To drop one**, remove it from the same places, with its page script in
   `src/desktop/playtest-trial-scripts.ts` and its case in the driver.
 
-`bun run test:playtest-trials` checks all four in a real hidden window.
+`bun run test:playtest-trials` checks all five in a real hidden window.
 
 ### Optional game bridge
 

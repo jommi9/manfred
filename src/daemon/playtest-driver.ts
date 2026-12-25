@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { MENU_CHECK_GRACE_MS } from "../shared/menu-check.js";
 import { WEB_GAME_USE_CAPABILITIES, type GameRuntimeAdapter, type PlaytestIpcMessage, type PlaytestRequest, type PlaytestResult } from "../shared/playtest.js";
 
 interface ProcessIpc {
@@ -41,11 +42,12 @@ export class ProcessPlaytestDriver implements GameRuntimeAdapter {
     if (!this.available) return Promise.reject(new Error("Game use is not available in this environment"));
     if (signal?.aborted) return Promise.reject(abortError());
     const id = randomUUID();
+    const timeoutMs = request.operation === "checkMenus" ? request.seconds * 1000 + MENU_CHECK_GRACE_MS : this.timeoutMs;
     return new Promise<PlaytestResult>((resolve, reject) => {
       const timeout = setTimeout(() => {
-        this.#settle(id, new Error(`Game use request timed out after ${this.timeoutMs}ms`));
+        this.#settle(id, new Error(`Game use request timed out after ${timeoutMs}ms`));
         this.#send({ channel: "ohmygame:playtest-cancel", id });
-      }, this.timeoutMs);
+      }, timeoutMs);
       const onAbort = signal ? () => {
         this.#settle(id, abortError());
         this.#send({ channel: "ohmygame:playtest-cancel", id });

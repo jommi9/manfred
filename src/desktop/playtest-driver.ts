@@ -29,6 +29,8 @@ import { AGENT_RECORDING_MAX_SECONDS, type GameRecordingSaved } from "../shared/
 import { analyzeBitmap } from "../shared/capture-analysis.js";
 import type { GameRecorder } from "./game-recorder.js";
 import { isLocalSignInPage } from "./game-sign-in.js";
+import { checkMenus } from "./menu-check.js";
+import { MENU_CHECK_MAX_SECONDS } from "../shared/menu-check.js";
 import { DEFAULT_MEMORY_PROFILE } from "../shared/low-memory.js";
 import {
   actionTrial,
@@ -67,6 +69,8 @@ interface PlaytestSession {
   moments: Map<string, unknown>;
   /** Errors the page has logged or thrown so far, for `playUntil`. */
   errors: number;
+  /** On trial: `checkMenus` is pressing through this session, and keeps its errors here. */
+  menuErrors?: string[];
 }
 
 /** A frame of the page and how its coordinates map to the window's. */
@@ -91,6 +95,8 @@ const MAX_ELEMENTS = 100;
 const MAX_TEXT = 4_000;
 /** Screenshots are resent with every later model request, so keep them small. */
 const CAPTURE_JPEG_QUALITY = 80;
+/** `checkMenus` sends several pictures at once, so they are smaller. */
+const MENU_PICTURE_WIDTH = 640;
 
 export class ElectronPlaytestDriver implements GameRuntimeAdapter {
   readonly available = true;
@@ -133,6 +139,7 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
       case "inspect": return { operation: "inspect", snapshot: await this.#inspect(this.#activeSession(request.sessionId), signal) };
       case "act": return { operation: "act", snapshot: await this.#act(this.#activeSession(request.sessionId), request.actions, signal) };
       case "actTogether": return { operation: "actTogether", ...await this.#actTogether(request.players, request.samples ?? [], signal) };
+      case "checkMenus": return await this.#checkMenus(this.#activeSession(request.sessionId), request.seconds, signal);
       case "capture": return { operation: "capture", capture: await this.#capture(this.#activeSession(request.sessionId), signal) };
       case "captureFrame": throw new Error("The web game runtime captures the current frame; use capture");
       case "recordStart": return await this.#recordStart(this.#activeSession(request.sessionId), request.title);
@@ -206,7 +213,10 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
     window.webContents.on("will-redirect", preventCrossOriginNavigation);
     window.webContents.on("page-title-updated", (event) => event.preventDefault());
     window.webContents.on("console-message", (details) => {
-      if (details.level === "error") state.errors += 1;
+      if (details.level === "error") {
+        state.errors += 1;
+        state.menuErrors?.push(truncate(`${details.message}${details.message.startsWith("Failed to load") && details.sourceId ? ` ${details.sourceId}` : ""}`, 1_000));
+      }
       state.logs.push({
         level: details.level,
         message: truncate(details.message, 4_000),
@@ -663,6 +673,34 @@ export class ElectronPlaytestDriver implements GameRuntimeAdapter {
       frames.push({ frame, x, y, scaleX, scaleY });
     }
     return frames;
+  }
+
+  async #checkMenus(state: PlaytestSession, seconds: number, signal?: AbortSignal): Promise<PlaytestResult> {
+    signal?.throwIfAborted();
+    this.#assertLive(state);
+    if (state.freeze) throw new Error("checkMenus needs a game that runs on its own; open it without freeze");
+    if (state.menuErrors) throw new Error("This session's menus are being checked already");
+    if (!Number.isInteger(seconds) || seconds < 10 || seconds > MENU_CHECK_MAX_SECONDS) throw new Error(`checkMenus takes 10 to ${MENU_CHECK_MAX_SECONDS} seconds`);
+    const webContents = state.window.webContents;
+    const errors: string[] = state.menuErrors = [];
+    try {
+      const found = await checkMenus({
+        evaluate: async (script) => { this.#assertLive(state); return await webContents.executeJavaScript(script, true) as unknown; },
+        send: async (method, parameters) => { this.#assertLive(state); return await webContents.debugger.sendCommand(method, parameters) as unknown; },
+        reload: async () => { await this.#reload(state, signal); },
+        // Only this window's own, in memory: no one's real save.
+        forget: () => webContents.session.clearStorageData(),
+        errors: () => errors,
+        picture: async () => {
+          const image = await webContents.capturePage();
+          return (image.getSize().width > MENU_PICTURE_WIDTH ? image.resize({ width: MENU_PICTURE_WIDTH, quality: "best" }) : image).toJPEG(CAPTURE_JPEG_QUALITY).toString("base64");
+        },
+        alive: () => { this.#assertLive(state); this.#resetIdleTimer(state); },
+      }, seconds, signal);
+      return { operation: "checkMenus", sessionId: state.id, ...found };
+    } finally {
+      state.menuErrors = undefined;
+    }
   }
 
   async #capture(state: PlaytestSession, signal?: AbortSignal): Promise<PlaytestCapture> {

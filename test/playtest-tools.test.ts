@@ -73,6 +73,7 @@ class FakeDriver implements GameRuntimeAdapter {
         ...(request.samples ? { samples: request.samples.map((atMs) => ({ atMs, states: Object.fromEntries(request.players.map((player) => [player.sessionId, { x: atMs }])) })) } : {}),
       };
     }
+    if (request.operation === "checkMenus") throw new Error("Not faked here");
     return { operation: request.operation, snapshot };
   }
 }
@@ -91,7 +92,7 @@ describe("game use tool", () => {
 
   it("offers the web runtime its tool as before and an outside agent's catalog every operation", () => {
     const web = createGameUseTool(new FakeDriver(), async () => ({ runtime: "web", url: "http://127.0.0.1:43210/" }));
-    expect(operations(web)).toEqual(["open", "inspect", "act", "actTogether", "capture", "recordStart", "recordStop", "close"]);
+    expect(operations(web)).toEqual(["open", "inspect", "act", "actTogether", "checkMenus", "capture", "recordStart", "recordStop", "close"]);
     expect(web.parameters.properties.players).toMatchObject({ minItems: 2, maxItems: 4 });
     expect(web.parameters.properties.samples).toMatchObject({ maxItems: 5 });
     expect(web.parameters.properties).not.toHaveProperty("frame");
