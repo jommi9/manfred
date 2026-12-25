@@ -356,7 +356,7 @@ body {
 .settings-network-panel .settings-form-actions { justify-content: flex-start; }
 .settings-search-section-header h4 { margin: 0; color: var(--text); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .settings-search-section-header p { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 18px; }
-.settings-search-credential { display: grid; gap: 10px; }
+.settings-search-credential { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .settings-search-credential > label { display: grid; gap: 7px; min-width: 0; }
 .settings-search-field-label { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 .settings-search-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); box-shadow: inset 0 1px rgb(0 0 0 / 2%); transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease; }
@@ -9709,6 +9709,12 @@ summary.work-summary:hover {
 /* In the narrowest chat only the model's icon fits beside the buttons; its menu names the effort. */
 @container prompt-toolbar (max-width: 200px) {
   .model-selector-reasoning-value {
+    display: none;
+  }
+}
+
+@container prompt-toolbar (max-width: 175px) {
+  :is(.model-selector-name, .composer-status) {
     display: none;
   }
 }
