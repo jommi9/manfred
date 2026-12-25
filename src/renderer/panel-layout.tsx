@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type HTMLAttributes, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Maximize, Minimize, MoreHorizontal, Plus, X } from "./icons.js";
+import { ChevronDown, Maximize, Minimize, MoreHorizontal, Plus, X } from "./icons.js";
 import { PanelTools, toolScopeOf, type ToolScope } from "./panel-tools.js";
 import { ContextMenu, DropdownMenu, IconButton, type MenuEntry } from "./ui/index.js";
 import { t } from "./i18n.js";
@@ -375,6 +375,8 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onA
                 }}>
               {ids.map((id) => {
                 const panel = byId.get(id)!;
+                // Chats share an icon, so beside one another only their names tell them apart.
+                const named = id.startsWith("chat:") && ids.some((other) => other !== id && other.startsWith("chat:"));
                 const moves = (["left", "center", "right", "bottom"] as const).filter((to) => to !== area)
                   .map((to) => ({ label: t("panels.moveTo", { area: areaLabel(to) }), onSelect: () => { onChange(movePanel(layout, id, to)); onActivate?.(id); } }));
                 const others = ids.filter((other) => other !== id);
@@ -390,7 +392,7 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onA
                   ],
                 ].filter((group) => group.length).flatMap((group, index): MenuEntry[] => index ? ["separator", ...group] : group);
                 const tab = (
-                    <div key={id} className={`dock-tab${id === active ? " is-active" : ""}${dragging === id ? " is-dragged" : ""}${target?.area === area && target.before === id ? " is-drop-before" : ""}`}
+                    <div key={id} className={`dock-tab${id === active ? " is-active" : ""}${named ? " is-named" : ""}${dragging === id ? " is-dragged" : ""}${target?.area === area && target.before === id ? " is-drop-before" : ""}`}
                       draggable={!locked} title={panel.source ? t("panels.fromPlugin", { title: panel.title, plugin: panel.source }) : panel.title}
                       // A middle click closes a tab, as in a browser.
                       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
@@ -406,7 +408,7 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onA
                         aria-label={panel.badge ? `${panel.title} (${panel.badge})` : panel.title} onClick={() => activate(area, id)}
                         onDoubleClick={() => { if (present.length) toggleMax(area); }}>
                         <span className="dock-tab-icon" aria-hidden="true">
-                          {panel.status ? <span className={`dock-tab-status is-${panel.status}`} /> : panel.icon}
+                          {tabIcon(panel)}
                         </span>
                         <span className="dock-tab-label">{panel.title}</span>
                         {panel.badge ? <span className="dock-tab-badge">{panel.badge}</span> : null}
@@ -431,6 +433,10 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onA
                 )} items={addMenu(area)} />
               ) : null}
               </div>
+              <DockAllTabs items={ids.map((id) => {
+                const panel = byId.get(id)!;
+                return { label: <span className="dock-all-tabs-label">{panel.title}</span>, icon: tabIcon(panel), checked: id === active, radio: true, onSelect: () => activate(area, id) };
+              })} />
               {ids.map((id) => <div key={id} ref={slotRef(id)} className="dock-toolbar" hidden={id !== active} />)}
               <DockToolsMenu />
               {present.length ? (
@@ -493,8 +499,9 @@ export function PanelLayout({ layout, panels, onChange, onActivate, onReset, onA
 /**
  * An area's tab strip. The active panel's toolbar shortens its titles first;
  * when it still does not fit beside the tabs, the tabs you aren't on keep only
- * their icons, and then the toolbar's tools fold into a menu one at a time
- * (see panel-tools.tsx). What can't fold keeps its room, and the tabs scroll.
+ * their icons (chats, the start of their names), and then the toolbar's tools
+ * fold into a menu one at a time (see panel-tools.tsx). What can't fold keeps
+ * its room, and the tabs scroll, with a menu beside them that lists them all.
  * As the strip widens, the tools come back first, each
  * once its toolbar has the room it lacked; then the tabs get their labels back
  * once the strip is wider than when it compacted, or the tabs change. A single
@@ -507,6 +514,9 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
   // Nothing is left to fold: the toolbar keeps its width and the tabs give way.
   const [tight, setTight] = useState(false);
   const tightWidth = useRef(0);
+  // The tabs scroll: some are out of view.
+  const [crowded, setCrowded] = useState(false);
+  const listWidth = useRef(0);
   // The toolbar's width when a tool last came back, until it proves to fit.
   const unfoldedAt = useRef(0);
   // The active panel's tools, and their version, so folding one checks again.
@@ -516,12 +526,8 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
   // The open tab scrolls into view in a crowded strip, without moving anything around it.
   useLayoutEffect(() => {
     const list = strip.current?.querySelector(".dock-tab-list");
-    const tab = list?.querySelector(".dock-tab.is-active");
-    if (!list || !tab) return;
-    const box = list.getBoundingClientRect(), at = tab.getBoundingClientRect();
-    if (at.left < box.left) list.scrollLeft -= box.left - at.left;
-    else if (at.right > box.right) list.scrollLeft += at.right - box.right;
-  }, [resetKey, compact]);
+    if (list) revealOpenTab(list);
+  }, [resetKey, compact, tight, crowded]);
   useLayoutEffect(() => {
     const element = strip.current;
     const list = element?.querySelector(".dock-tab-list");
@@ -544,8 +550,11 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
     const check = () => {
       follow();
       if (waiting) return;
+      const scrolls = list.scrollWidth > list.clientWidth + 1;
+      // Before the tabs compact, scrolling doesn't yet mean that they won't fit.
+      if (compact || !scrolls) setCrowded(scrolls);
       const over = Math.max(overflow(element), toolbar ? overflow(toolbar) : 0);
-      if (!compact && (over > 1 || openTabCut(element))) {
+      if (!compact && (over > 1 || scrolls)) {
         compactWidth.current = element.clientWidth;
         setCompact(true);
         setTight(false);
@@ -586,7 +595,11 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
     let frame = 0;
     const later = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(check);
+      frame = requestAnimationFrame(() => {
+        check();
+        if (list.clientWidth !== listWidth.current) revealOpenTab(list);
+        listWidth.current = list.clientWidth;
+      });
     };
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(later);
     observer?.observe(element);
@@ -600,14 +613,17 @@ function DockTabStrip({ single, resetKey, titlebar, children, ...props }: { sing
     };
   }, [compact, tight, resetKey, toolsVersion]);
   return <div ref={strip} className={`dock-tabs${compact ? " is-compact" : ""}${compact && tight ? " is-tight" : ""}${single ? " is-single" : ""}${titlebar ? " is-titlebar" : ""}`} {...props}>
-    <StripTools.Provider value={{ scope: tools, version: toolsVersion }}>{children}</StripTools.Provider>
+    <StripTools.Provider value={{ scope: tools, version: toolsVersion, crowded }}>{children}</StripTools.Provider>
   </div>;
 }
 
-/** Whether the open tab's title is cut short while other tabs still show theirs. */
-function openTabCut(strip: HTMLElement): boolean {
-  const label = strip.querySelector(".dock-tab.is-active .dock-tab-label");
-  return !!label && label.scrollWidth > label.clientWidth && !!strip.querySelector(".dock-tab:not(.is-active)");
+/** Scrolls the open tab into view; one wider than its strip shows its start. */
+function revealOpenTab(list: Element): void {
+  const tab = list.querySelector(".dock-tab.is-active");
+  if (!tab) return;
+  const box = list.getBoundingClientRect(), at = tab.getBoundingClientRect();
+  if (at.left < box.left || at.width > box.width) list.scrollLeft -= box.left - at.left;
+  else if (at.right > box.right) list.scrollLeft += at.right - box.right;
 }
 
 /**
@@ -640,7 +656,17 @@ function contentStart(box: Element): number {
   return first;
 }
 
-const StripTools = createContext<{ scope?: ToolScope; version: number }>({ version: 0 });
+const StripTools = createContext<{ scope?: ToolScope; version: number; crowded?: boolean }>({ version: 0 });
+
+const tabIcon = (panel: PanelDef): ReactNode => panel.status ? <span className={`dock-tab-status is-${panel.status}`} /> : panel.icon;
+
+/** Every tab by name, while the strip has more of them than it can show. */
+function DockAllTabs({ items }: { items: MenuEntry[] }) {
+  if (!useContext(StripTools).crowded) return null;
+  return <DropdownMenu placement="bottom-end" items={items} trigger={(props) => (
+    <IconButton {...props} size="sm" label={t("panels.allTabs")} className="dock-all-tabs"><ChevronDown size="sm" /></IconButton>
+  )} />;
+}
 
 /** The strip's ··· for tools that folded, when their panel has no menu of its own to take them. */
 function DockToolsMenu() {

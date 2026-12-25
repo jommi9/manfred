@@ -320,6 +320,42 @@ describe("the panel layout", () => {
     expect([...strip.querySelectorAll(".tool")].map((tool) => tool.textContent)).toEqual(["Pick"]);
   });
 
+  it("lists every tab in a menu while a crowded strip scrolls", async () => {
+    let room = 1000;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("dock-tab-list") ? room : 1000;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("dock-tab-list") ? Math.max(room, 84 * this.querySelectorAll(".dock-tab").length) : this.clientWidth;
+    });
+    const resized = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private callback: () => void) {}
+      observe() { resized.add(this.callback); }
+      disconnect() { resized.delete(this.callback); }
+    });
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
+    const resize = (next: number) => act(async () => { room = next; for (const callback of [...resized]) callback(); });
+    const titles = ["Sauna steam", "Snow", "Belly rig"];
+    const chats: PanelDef[] = titles.map((title, index) => ({ id: `chat:${index}`, title, icon: null, home: "center", content: null }));
+    const crowded: Layout = { ...layout, left: { panels: [], size: 280 }, center: { panels: chats.map((chat) => chat.id), active: "chat:0", size: 0 }, right: { panels: [], size: 280 } };
+    const onChange = vi.fn();
+    await act(async () => root.render(createElement(PanelLayout, { layout: crowded, panels: chats, onChange, empty: null })));
+    const more = () => container.querySelector<HTMLButtonElement>(".dock-all-tabs");
+    expect(more()).toBeNull();
+    await resize(180);
+    // Chats share an icon, so their tabs keep their names.
+    expect(container.querySelectorAll(".is-compact .dock-tab.is-named")).toHaveLength(3);
+    await act(async () => more()!.click());
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')];
+    expect(items.map((item) => item.textContent)).toEqual(titles);
+    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    await act(async () => items[2]!.click());
+    expect(onChange.mock.lastCall![0].center.active).toBe("chat:2");
+    await resize(1000);
+    expect(more()).toBeNull();
+  });
+
   it("settles when folding the last tool frees enough room to bring it back", async () => {
     // The title bar drops its 13-wide divider with the last tool, and the strip's ··· takes 30.
     let room = 1000;

@@ -1116,7 +1116,9 @@ maximizes its area, restores the default layout, or closes it or the area's
 other tabs. As in a browser, the selected tab has a close button, a middle click
 closes any tab, the arrow keys, Home and End move between an area's tabs, and a
 crowded strip scrolls sideways with the wheel and keeps the selected tab in
-view. An area's **+** reopens a closed panel there; it shows only while a panel
+view. While some tabs don't fit, a menu beside them (**All tabs**) lists every
+tab by name with its status. A long title never widens a tab past a set limit,
+and chats side by side keep the start of their names. An area's **+** reopens a closed panel there; it shows only while a panel
 is closed. An area's **Maximize**, or a double click on one of its tabs, lets it
 fill the project, chat included, until **Restore** or another double click; it
 isn't saved, and dragging a tab restores the layout first. A chat wider than

@@ -97,13 +97,15 @@
 
 /* Every strip's tabs look alike: as tall and round as the bar's buttons, the
    open one filled. Crowded strips shrink the other tabs' labels first; the open
-   one, such as a chat with a long title, shortens only once they can't. */
+   one shortens only once they can't. No title, such as a long chat's, widens
+   its tab past the limit. */
 .dock-tab {
   position: relative;
   display: flex;
   flex: 0 1000 auto;
   align-items: center;
-  min-width: 52px;
+  min-width: 72px;
+  max-width: 200px;
   height: 28px;
   border-radius: var(--radius-md);
   color: var(--color-text-secondary);
@@ -116,7 +118,7 @@
 }
 
 .dock-tab.is-active {
-  flex-shrink: 1;
+  flex-shrink: 0;
   min-width: 84px;
   background: var(--color-selected);
   color: var(--color-text);
@@ -275,26 +277,50 @@
   color: var(--color-text);
 }
 
-.dock-add {
+.dock-add,
+.dock-all-tabs {
   flex: none;
 }
 
-/* A strip whose labels don't fit keeps only icons for the tabs you aren't on. */
-.dock-tabs.is-compact .dock-tab:not(.is-active) {
+.dock-all-tabs-label {
+  display: block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A strip whose labels don't fit keeps only icons for the tabs you aren't on,
+   and the start of each name for chats, whose icons are all the same. */
+.dock-tabs.is-compact .dock-tab:not(.is-active, .is-named) {
+  flex: none;
   min-width: 0;
 }
 
-.dock-tabs.is-compact .dock-tab:not(.is-active) :is(.dock-tab-label, .dock-tab-close) {
+.dock-tabs.is-compact .dock-tab.is-active {
+  flex-shrink: 1;
+}
+
+.dock-tabs.is-compact .dock-tab:not(.is-active, .is-named) :is(.dock-tab-label, .dock-tab-close) {
   display: none;
 }
 
-.dock-tabs.is-compact .dock-tab:not(.is-active) .dock-tab-button {
+.dock-tabs.is-compact .dock-tab:not(.is-active, .is-named) .dock-tab-button {
   padding: 0 var(--space-2);
+}
+
+.dock-tab.is-named {
+  min-width: 84px;
+}
+
+.dock-tabs.is-compact .dock-tab.is-named.is-active {
+  min-width: 132px;
 }
 
 /* A lone tab is the area's title: no selected fill, and its close button
    shows only while the pointer or focus is on it. */
 .dock-tabs.is-single .dock-tab.is-active {
+  max-width: none;
   background: transparent;
 }
 
@@ -313,7 +339,9 @@
 /* A narrow area keeps only icons for the tabs you aren't on, and toolbar
    buttons marked collapsible drop their text. */
 @container dock-area (max-width: 520px) {
+  .dock-tab.is-named:not(.is-active),
   .dock-tab:not(.is-active) {
+    flex: none;
     min-width: 0;
   }
 

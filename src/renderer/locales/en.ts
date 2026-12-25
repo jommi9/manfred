@@ -1858,6 +1858,7 @@ const en = {
     fromPlugin: "{{title}} · from {{plugin}}",
     close: "Close {{title}}",
     closeOthers: "Close others",
+    allTabs: "All tabs",
     add: "Add panel",
     moreTools: "More tools",
     resize: "Resize {{area}}",
