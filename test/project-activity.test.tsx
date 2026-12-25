@@ -132,6 +132,13 @@ describe("project activity on project lists", () => {
     expect(idle.querySelector('[role="status"]')).toBeNull();
     expect(idle.querySelector(".project-card-time")).not.toBeNull();
 
+    const stalled = [{ conversationId: "one", since: 1 }];
+    activity = [{ projectId: "active", status: "running", activeCount: 1, conversationIds: ["one"], stalled }];
+    await push();
+    expect(active.querySelector('[role="status"]')?.textContent).toBe("Stalled");
+    activity = [{ projectId: "active", status: "running", activeCount: 2, conversationIds: ["one", "two"], stalled }];
+    await push();
+    expect(active.querySelector('[role="status"]')?.textContent).toBe("Working");
     activity = [{ projectId: "active", status: "cancelling" }];
     await push();
     expect(active.querySelector('[role="status"]')?.textContent).toBe("Stopping");

@@ -205,7 +205,8 @@
   animation: dock-tab-spin 0.8s linear infinite;
 }
 
-.dock-tab-status.is-waiting {
+.dock-tab-status.is-waiting,
+.dock-tab-status.is-stalled {
   width: 7px;
   height: 7px;
   background: var(--color-warning);

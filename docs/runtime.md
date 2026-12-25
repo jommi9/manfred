@@ -764,7 +764,11 @@ Project lists receive names from the project activity stream, even after a
 short turn finishes. `/projects/activity` returns `{ activity, names }`, and
 `/projects/activity/events` streams the same snapshot as an `activity` SSE event
 whenever it changes; `names` contains only each project's `id`, `name` and
-optional `nameSource`. New connections receive the current snapshot. Changes to
+optional `nameSource`. A project's activity lists its running conversations, and
+under `stalled` those whose agent has shown no sign of work for 15 minutes, with
+the time of the last one. A run that waits for the person's answer is not
+stalled. Stalled runs go on until the person stops them: the project card, the
+title bar, the chat's tab, the conversation list and the chat itself say so. New connections receive the current snapshot. Changes to
 agent activity or the project list prompt one shared snapshot for all listening
 windows, including when a turn starts cancelling. Stopping the daemon ends this and the other SSE streams
 first, so an open Projects page does not hold shutdown open.

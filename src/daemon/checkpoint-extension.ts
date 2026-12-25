@@ -36,8 +36,10 @@ export interface StoredTurnEnd {
   files: number;
   /** Immutable file summaries; absent in older sessions. */
   items?: CheckpointChangeItem[];
-  /** True when another conversation ran concurrently in this project during this turn; whole-folder undo is skipped. */
+  /** True when another conversation was at work in this project during this turn; whole-folder undo is skipped. */
   concurrent?: boolean;
+  /** The ids of those conversations; absent in older sessions. */
+  concurrentWith?: string[];
 }
 
 export interface StoredCheckpointUndone {
@@ -86,6 +88,10 @@ export function parseStoredTurnEnd(value: unknown): StoredTurnEnd | undefined {
           ? { items: data.items }
           : {}),
         ...(data.concurrent === true ? { concurrent: true } : {}),
+        ...(data.concurrent === true && Array.isArray(data.concurrentWith) && data.concurrentWith.length > 0 &&
+        data.concurrentWith.every((id) => typeof id === "string")
+          ? { concurrentWith: data.concurrentWith }
+          : {}),
       }
     : undefined;
 }

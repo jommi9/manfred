@@ -101,6 +101,24 @@ const texts = (selector: string) =>
   );
 
 describe("TurnChangesFooter", () => {
+  it("names the chat that was at work during the turn, and opens it", async () => {
+    const openConversation = vi.fn();
+    const value = controls({ openConversation, conversationTitle: (id) => id === "weighing" ? "Weighing animation" : undefined });
+    await render(value, { files: 0, concurrent: true, concurrentWith: ["weighing"] });
+    expect(buttons()).toEqual(["“Weighing animation” was working too · no undo"]);
+    await click("“Weighing animation” was working too · no undo");
+    expect(button("Undo")).toBeUndefined();
+    await click("Open “Weighing animation”");
+    expect(openConversation).toHaveBeenCalledWith("weighing");
+
+    // An archived chat has no title, and an older session does not say which chat it was.
+    for (const concurrentWith of [["archived"], undefined]) {
+      await render(value, { files: 0, concurrent: true, concurrentWith });
+      expect(buttons()).toEqual(["Another chat was working too · no undo"]);
+    }
+    expect(value.load).not.toHaveBeenCalled();
+  });
+
   it("starts folded with saved counts and reveals files and Undo only when opened", async () => {
     const items: CheckpointChangeItem[] = Array.from(
       { length: 6 },

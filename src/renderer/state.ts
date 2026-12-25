@@ -326,6 +326,7 @@ export function reduceConversationPaneEvent(pane: ConversationPaneState, event: 
                       files: event.data.files,
                       ...(event.data.items ? { items: event.data.items } : {}),
                       ...(event.data.concurrent ? { concurrent: true } : {}),
+                      ...(event.data.concurrentWith ? { concurrentWith: event.data.concurrentWith } : {}),
                     },
                   }
                 : item),

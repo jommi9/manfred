@@ -209,7 +209,7 @@ export function conversationItems(
       // The snapshot was written before its entry, so a turn whose entry is older than the clear began before it.
       const taken = end ? checkpointTimes.get(end.checkpoint) : undefined;
       const cleared = taken !== undefined && clearedBefore !== undefined && taken < clearedBefore;
-      if (end && item?.type === "userMessage") items[index] = { ...item, changes: { files: end.files, ...(end.items ? { items: end.items } : {}), ...(cleared ? { cleared: true } : {}), ...(end.concurrent ? { concurrent: true } : {}) } };
+      if (end && item?.type === "userMessage") items[index] = { ...item, changes: { files: end.files, ...(end.items ? { items: end.items } : {}), ...(cleared ? { cleared: true } : {}), ...concurrency(end) } };
       continue;
     }
     if (entry.type === "custom" && entry.customType === CHECKPOINT_UNDONE_ENTRY) {
@@ -464,6 +464,8 @@ interface AgentManagerOptions {
   idleSessionMs?: number;
   /** Sweep cadence for idle sessions; defaults to 60 seconds. */
   idleSessionSweepMs?: number;
+  /** How long a run may show no sign of work before it counts as stalled; defaults to 15 minutes. */
+  stalledRunMs?: number;
   /** When true, also release idle external coding-agent sessions (Claude Code, Codex, OpenCode). */
   releaseIdleCodingAgents?: boolean;
 }
@@ -496,8 +498,14 @@ interface ActiveTurn {
   checkpointId?: string;
   /** One for each user message of the run, in order. Undefined where the snapshot failed, so the turn before has no known end. */
   checkpoints: Array<{ id: string; commit: string } | undefined>;
-  /** Set when another conversation in the same project ran concurrently with this turn. */
-  concurrent?: boolean;
+  /** The other conversations of the project that were at work during this run. */
+  concurrentWith: Set<string>;
+  /** When the run last showed a sign of work, in epoch milliseconds. */
+  activeAt: number;
+  /** The run has shown no sign of work for so long that it counts as stalled. */
+  stalled?: boolean;
+  /** The run only compacts the conversation, so it changes no files. */
+  compacting?: boolean;
   /** The session's last entry when the user message of this turn started. */
   entryBeforeMessage?: string;
   /** The run is over and only its end is still being recorded. */
@@ -596,6 +604,7 @@ export class AgentManager {
   projectActivity(): ProjectAgentActivity[] {
     const statuses = new Map<string, ProjectAgentActivity["status"]>();
     const conversations = new Map<string, string[]>();
+    const stalled = new Map<string, NonNullable<ProjectAgentActivity["stalled"]>>();
     for (const active of this.#activeTurns.values()) {
       // A run that has ended is not at work any more, although its turn is not closed yet.
       if (active.ended) continue;
@@ -603,10 +612,12 @@ export class AgentManager {
       const list = conversations.get(active.projectId) ?? [];
       list.push(active.conversationId);
       conversations.set(active.projectId, list);
+      if (active.stalled) stalled.set(active.projectId, [...stalled.get(active.projectId) ?? [], { conversationId: active.conversationId, since: active.activeAt }]);
     }
     return [...statuses].map(([projectId, status]) => {
       const conversationIds = conversations.get(projectId) ?? [];
-      return { projectId, status, activeCount: conversationIds.length, conversationIds };
+      const quiet = stalled.get(projectId);
+      return { projectId, status, activeCount: conversationIds.length, conversationIds, ...(quiet ? { stalled: quiet } : {}) };
     });
   }
 
@@ -793,6 +804,9 @@ export class AgentManager {
       toolItemIds: new Map(),
       items: new Map(),
       checkpoints: [],
+      concurrentWith: new Set(),
+      activeAt: Date.now(),
+      compacting: true,
     };
     this.#activeTurns.set(key, active);
     this.#setState(project.id, conversation.summary.id, { status: "running" });
@@ -1184,17 +1198,16 @@ export class AgentManager {
       toolItemIds: new Map(),
       items: new Map(),
       checkpoints: [],
+      concurrentWith: new Set(),
+      activeAt: Date.now(),
       ...(left ? { left } : {}),
     };
-    let concurrent = false;
-    for (const other of this.#activeTurns.values()) {
-      if (other.projectId === project.id && !other.ended && other.conversationId !== active.conversationId) {
-        other.concurrent = true;
-        concurrent = true;
-      }
+    for (const other of this.#othersAtWork(active)) {
+      // A run that went quiet some time ago is not at work, and joins this turn only if it shows itself again.
+      if (!this.#quiet(other)) active.concurrentWith.add(other.conversationId);
     }
-    if (concurrent) active.concurrent = true;
     this.#activeTurns.set(conversationKey(project.id, active.conversationId), active);
+    this.#atWork(active);
     this.#setState(project.id, active.conversationId, { status: "running" });
     const contexts = promptContextLabels(attachmentContext);
     const started = this.events.publish(
@@ -1546,6 +1559,8 @@ export class AgentManager {
     };
     if (pending.persist) this.#sessions.get(key)?.session.sessionManager?.appendCustomEntry("ohmygame-user-input", { version: 1, item });
     this.#completeItem(projectId, active, item);
+    // The agent goes on from here, so the time it waited is not time it was silent.
+    this.#atWork(active);
     pending.resolve(result);
   }
 
@@ -1604,7 +1619,10 @@ export class AgentManager {
     this.#approvals.get(key)?.delete(requestId);
     pending.removeAbortListener?.();
     const active = this.#activeTurns.get(key);
-    if (active) this.#completeItem(projectId, active, { ...pending.item, status: "completed", decision });
+    if (active) {
+      this.#completeItem(projectId, active, { ...pending.item, status: "completed", decision });
+      this.#atWork(active);
+    }
     pending.resolve(decision);
   }
 
@@ -1770,9 +1788,10 @@ export class AgentManager {
     }
     const checkpoints = this.options.checkpoints;
     if (!checkpoints || !active.checkpoints.some(Boolean)) return [];
-    if (active.concurrent) {
+    if (active.concurrentWith.size > 0) {
+      const concurrentWith = [...active.concurrentWith];
       return active.checkpoints.flatMap((checkpoint): StoredTurnEnd[] => (
-        checkpoint ? [{ version: 1, checkpoint: checkpoint.id, commit: checkpoint.commit, files: 0, concurrent: true }] : []
+        checkpoint ? [{ version: 1, checkpoint: checkpoint.id, commit: checkpoint.commit, files: 0, concurrent: true, concurrentWith }] : []
       ));
     }
     const found = async (): Promise<StoredTurnEnd[]> => {
@@ -1822,7 +1841,7 @@ export class AgentManager {
         sessionManager.appendCustomEntry(TURN_END_ENTRY, end);
         this.#turnEndsRecorded.set(key, (this.#turnEndsRecorded.get(key) ?? 0) + 1);
         // Turn ids differ between the live and the stored conversation; the checkpoint id does not.
-        this.events.publish(projectId, "checkpoint.completed", { checkpointId: end.checkpoint, files: end.files, ...(end.items ? { items: end.items } : {}), ...(end.concurrent ? { concurrent: true } : {}) }, { conversationId: active.conversationId });
+        this.events.publish(projectId, "checkpoint.completed", { checkpointId: end.checkpoint, files: end.files, ...(end.items ? { items: end.items } : {}), ...concurrency(end) }, { conversationId: active.conversationId });
       }
     } catch {
       console.warn("Could not save where the turn ended");
@@ -1912,14 +1931,56 @@ export class AgentManager {
     const unsubscribe = session.subscribe((event) => this.#forwardEvent(project.id, conversation.summary.id, event));
     const managed: ManagedSession = { session, unsubscribe, lastUsed: Date.now(), ...(session.runtime ? { runtimeRevision: runtimeRevisions.get(session.runtime) ?? 0 } : {}) };
     this.#sessions.set(key, managed);
-    this.#idleSessionSweep ??= setInterval(() => this.#releaseIdleSessions(), this.options.idleSessionSweepMs ?? IDLE_SESSION_SWEEP_MS);
+    this.#idleSessionSweep ??= setInterval(() => {
+      this.#releaseIdleSessions();
+      this.#findStalledRuns();
+    }, this.options.idleSessionSweepMs ?? IDLE_SESSION_SWEEP_MS);
     this.#idleSessionSweep.unref();
     return managed;
+  }
+
+  /** The project's other runs that can change its files. */
+  #othersAtWork(active: ActiveTurn): ActiveTurn[] {
+    return [...this.#activeTurns.values()].filter((other) =>
+      other.projectId === active.projectId && other.conversationId !== active.conversationId && !other.ended && !other.compacting);
+  }
+
+  #quiet(active: ActiveTurn): boolean {
+    return Date.now() - active.activeAt >= (this.options.stalledRunMs ?? STALLED_RUN_MS);
+  }
+
+  /** A run showed a sign of work: it isn't stalled, and the project's other runs share the workspace with it. */
+  #atWork(active: ActiveTurn): void {
+    active.activeAt = Date.now();
+    if (!active.compacting && !active.ended) {
+      for (const other of this.#othersAtWork(active)) other.concurrentWith.add(active.conversationId);
+    }
+    if (!active.stalled) return;
+    active.stalled = false;
+    this.options.onActivityChange?.();
+  }
+
+  /**
+   * Finds runs that have shown no sign of work for a while, such as one whose
+   * command never ends. They go on, since only the person can tell whether to
+   * wait. One that waits for the person's answer is not stalled.
+   */
+  #findStalledRuns(): void {
+    let changed = false;
+    for (const [key, active] of this.#activeTurns) {
+      const waiting = Boolean(this.#approvals.get(key)?.size) || Boolean(this.#questionnaires.get(key)?.size);
+      const stalled = !active.ended && !waiting && this.#quiet(active);
+      if (stalled === Boolean(active.stalled)) continue;
+      active.stalled = stalled;
+      changed = true;
+    }
+    if (changed) this.options.onActivityChange?.();
   }
 
   #forwardEvent(projectId: string, conversationId: string, event: CodingSessionEvent): void {
     const active = this.#activeTurns.get(conversationKey(projectId, conversationId));
     if (!active) return;
+    this.#atWork(active);
     if (event.type === "message_start" && isUserMessage(event.message)) {
       const initialMessage = !active.userMessageStarted;
       active.userMessageStarted = true;
@@ -2549,6 +2610,13 @@ const TURN_CONTEXT_MESSAGE = "ohmygame-turn-context";
 /** Longer than provider prompt caches and connections last, so letting go costs a reload and no more. */
 const IDLE_SESSION_MS = 15 * 60_000;
 const IDLE_SESSION_SWEEP_MS = 60_000;
+// Longer than the ten minutes coding agents let one command run, during which they may say nothing.
+const STALLED_RUN_MS = 15 * 60_000;
+
+/** What a turn's end says about the conversations that were at work beside it. */
+function concurrency(end: StoredTurnEnd): Pick<TurnChanges, "concurrent" | "concurrentWith"> {
+  return end.concurrent ? { concurrent: true, ...(end.concurrentWith ? { concurrentWith: end.concurrentWith } : {}) } : {};
+}
 const PUTTING_BACK = "Wait until the project's files have been put back";
 const ARCHIVING = "This conversation is being archived";
 // How long the end of a run waits for its cleanup and for the snapshot that closes it. A snapshot reads only what

@@ -73,8 +73,14 @@ take files back. The daemon keeps the conversation restore route below, and stil
 reads conversations that an earlier version rewound with it.
 
 Undo and Reapply are unavailable while agents, generation jobs, or publishing
-are running in the project. Agent turns in different conversations of one project run one at a
-time. Queued and steering messages get their before checkpoint when consumed,
+are running in the project. Conversations of one project can run side by side.
+A turn during which another conversation was at work gets no after checkpoint,
+because the snapshot would hold that conversation's changes too: its summary
+names the other conversation in place of a file count, links to it, and offers no
+Undo. A run counts as at work from each event its agent sends, so a run that has
+been silent for 15 minutes does not affect turns that start later unless it
+shows itself again during them. The turn's end entry keeps the ids in
+`concurrentWith`; older sessions only have `concurrent`. Queued and steering messages get their before checkpoint when consumed,
 not when enqueued. Each range is linked by checkpoint entry IDs, which remain
 the same when the live conversation is reloaded from disk.
 

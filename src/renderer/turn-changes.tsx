@@ -19,6 +19,7 @@ import type {
 import { t } from "./i18n.js";
 import { ChangeCounts } from "./change-counts.js";
 import { FileComparison } from "./file-diff.js";
+import { Button } from "./ui/index.js";
 
 type FileAction = "undo" | "reapply";
 
@@ -47,6 +48,9 @@ export interface TurnChangesControls {
     expected?: string[],
   ) => Promise<TurnUndoOutcome>;
   reapply: TurnChangesControls["undo"];
+  /** The title of another conversation of the project, unless it is archived or gone. */
+  conversationTitle?: (conversationId: string) => string | undefined;
+  openConversation?: (conversationId: string) => void;
 }
 
 type Loaded<T> =
@@ -211,6 +215,17 @@ export function TurnChangesFooter({
         ? "undoRest"
         : undefined;
 
+  // The other conversations at work during the turn that can still be opened.
+  const others = (changes.concurrentWith ?? []).flatMap((id) => {
+    const title = controls.conversationTitle?.(id);
+    return title ? [{ id, title }] : [];
+  });
+  const heading = !changes.concurrent
+    ? t("checkpoints.filesChanged", { count: changes.files })
+    : changes.concurrentWith?.length === 1 && others[0]
+      ? t("checkpoints.concurrentNamed", { title: others[0].title })
+      : t("checkpoints.concurrentSummary");
+
   useEffect(() => {
     update((current) =>
       current.result
@@ -297,12 +312,12 @@ export function TurnChangesFooter({
       <button
         className="turn-changes-summary turn-changes-toggle"
         type="button"
-        aria-label={changes.concurrent ? t("checkpoints.concurrentSummary") : t("checkpoints.filesChanged", { count: changes.files })}
+        aria-label={heading}
         aria-expanded={view.open}
         aria-controls={detailsId}
         onClick={toggleList}
       >
-        <span>{changes.concurrent ? t("checkpoints.concurrentSummary") : t("checkpoints.filesChanged", { count: changes.files })}</span>
+        <span>{heading}</span>
         {totals ? <ChangeCounts lines={totals} /> : null}
         <ChevronRight
           className={`turn-change-chevron${view.open ? " is-open" : ""}`}
@@ -313,7 +328,18 @@ export function TurnChangesFooter({
       {view.open ? (
         <div id={detailsId}>
           {changes.concurrent ? (
-            <p className="turn-changes-note">{t("checkpoints.concurrentNote")}</p>
+            <>
+              <p className="turn-changes-note">{t("checkpoints.concurrentNote")}</p>
+              {others.length && controls.openConversation ? (
+                <div className="turn-changes-controls">
+                  {others.map(({ id, title }) => (
+                    <Button key={id} size="sm" variant="ghost" onClick={() => controls.openConversation?.(id)}>
+                      {t("checkpoints.openConversation", { title })}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </>
           ) : changes.cleared ? (
             <p className="turn-changes-note">{t("checkpoints.cleared")}</p>
           ) : !items && (!view.list || view.list.status === "loading") ? (

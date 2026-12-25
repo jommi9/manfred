@@ -1,7 +1,8 @@
 import { useNearViewport } from "./asset-gallery.js";
-import { Check, Download, FolderOpen, Spinner, MoreHorizontal, Pencil, Play, Trash2, Duplicate } from "./icons.js";
+import { Check, Download, FolderOpen, Spinner, MoreHorizontal, Pencil, Play, Trash2, TriangleAlert, Duplicate } from "./icons.js";
 import { useState, type MouseEvent, type ReactNode } from "react";
-import type { ProjectAgentActivity, ProjectState } from "../shared/contracts.js";
+import type { ProjectState } from "../shared/contracts.js";
+import type { ProjectAgentStatus } from "./use-project-activity.js";
 import { deleteProject, duplicateProject, exportProject, renameProject } from "./api.js";
 import { ProjectTypeIcon, projectTypeLabel } from "./project-types.js";
 import { projectRemoval } from "./project-deletion.js";
@@ -32,7 +33,7 @@ interface ProjectCardProps {
   project: ProjectState;
   onOpen: () => void;
   actions?: ProjectCardActions;
-  agentStatus?: ProjectAgentActivity["status"];
+  agentStatus?: ProjectAgentStatus;
   selection?: ProjectSelection;
   /** Whether the card marks the project's type; off where every card is the same type. */
   showType?: boolean;
@@ -121,8 +122,14 @@ function ProjectMenuButton({ project, menu }: { project: ProjectState; menu: Men
 }
 
 /** When the project was edited, or that its agent is working right now. */
-function ProjectStatus({ project, agentStatus }: { project: ProjectState; agentStatus?: ProjectAgentActivity["status"] }) {
+function ProjectStatus({ project, agentStatus }: { project: ProjectState; agentStatus?: ProjectAgentStatus }) {
   if (!agentStatus) return <span className="project-card-time">{projectTime(project.updatedAt)}</span>;
+  if (agentStatus === "stalled") return (
+    <span className="project-card-activity" role="status">
+      <TriangleAlert size="xs" aria-hidden="true" />
+      {t("projectCard.stalled")}
+    </span>
+  );
   return (
     <span className="project-card-activity" role="status">
       <Spinner size="xs" aria-hidden="true" />

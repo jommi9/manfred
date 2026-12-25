@@ -122,6 +122,10 @@
   white-space: nowrap;
 }
 
+button.project-agents-pill:hover {
+  background: var(--color-hover);
+}
+
 /* A thin line between the open panel's tools and the project's actions. */
 .dock-tabs:has(> .dock-toolbar:not([hidden]) :is(button, a, input, select), > .dock-tools-more) .project-title-end::before {
   content: "";

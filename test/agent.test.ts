@@ -3114,7 +3114,7 @@ describe("AgentManager", () => {
     expect(completed).toHaveLength(2);
     expect(completed.every((event) => event.data.concurrent === true && event.data.files === 0)).toBe(true);
     const firstItems = conversationItems(first.session.sessionManager.getBranch());
-    expect(firstItems[0]).toMatchObject({ type: "userMessage", changes: { files: 0, concurrent: true } });
+    expect(firstItems[0]).toMatchObject({ type: "userMessage", changes: { files: 0, concurrent: true, concurrentWith: ["c2"] } });
 
     // A subsequent solo turn in the same conversation gets a full checkpoint again.
     first.session.prompt.mockImplementationOnce(async () => {
@@ -3127,6 +3127,71 @@ describe("AgentManager", () => {
     const soloCompleted = events.since(project.id).filter((event) => event.type === "checkpoint.completed").at(-1);
     expect(soloCompleted?.data).toMatchObject({ files: 2 });
     expect(soloCompleted?.data.concurrent).toBeUndefined();
+    await manager.close();
+  });
+
+  it("reports a silent run as stalled and marks a turn beside it only once it shows work again", async () => {
+    const stuck = checkpointSession();
+    const solo = checkpointSession();
+    const releaseStuck = deferred<void>();
+    stuck.session.prompt.mockImplementationOnce(async () => {
+      stuck.userMessage("Weigh the player", "1".repeat(40));
+      await releaseStuck.promise;
+    });
+    const events = new RuntimeEventBus();
+    const manager = new AgentManager(events, {
+      createSession: async (_project, conv) => conv.summary.id === "stuck" ? stuck.session : solo.session,
+      checkpoints: { snapshot: async () => "3".repeat(40), changed: async () => ({ files: 2 }) },
+      stalledRunMs: 30,
+      idleSessionSweepMs: 5,
+    });
+    const project = createProject();
+    const stuckRun = manager.prompt(project, createConversation(project, "stuck"), "Weigh the player");
+    await vi.waitFor(() => expect(manager.projectActivity()[0]?.stalled).toEqual([{ conversationId: "stuck", since: expect.any(Number) }]));
+    expect(manager.projectActivity()[0]).toMatchObject({ status: "running", conversationIds: ["stuck"] });
+    const lastEnd = () => events.since(project.id).filter((event) => event.type === "checkpoint.completed").at(-1)?.data;
+
+    solo.session.prompt.mockImplementationOnce(async () => solo.userMessage("Introduce Jere", "4".repeat(40)));
+    await manager.prompt(project, createConversation(project, "solo"), "Introduce Jere").result;
+    expect(lastEnd()).toMatchObject({ files: 2 });
+    expect(lastEnd()).not.toHaveProperty("concurrent");
+
+    solo.session.prompt.mockImplementationOnce(async () => {
+      solo.userMessage("Finish", "5".repeat(40));
+      stuck.session.emit({ type: "message_update", assistantMessageEvent: { type: "text_start", contentIndex: 0 } } as never);
+      expect(manager.projectActivity()[0]?.stalled ?? []).not.toContainEqual(expect.objectContaining({ conversationId: "stuck" }));
+    });
+    await manager.prompt(project, createConversation(project, "solo"), "Finish").result;
+    expect(lastEnd()).toMatchObject({ files: 0, concurrent: true, concurrentWith: ["stuck"] });
+
+    // The silent run's own turn shared the workspace with both.
+    releaseStuck.resolve();
+    await stuckRun.result;
+    expect(lastEnd()).toMatchObject({ concurrent: true, concurrentWith: ["solo"] });
+    await manager.close();
+  });
+
+  it("does not call a run stalled while it waits for the person's answer", async () => {
+    const session = new FakeSession();
+    const release = deferred<void>();
+    session.prompt.mockImplementationOnce(() => release.promise);
+    const manager = new AgentManager(new RuntimeEventBus(), { createSession: async () => session, stalledRunMs: 20, idleSessionSweepMs: 5 });
+    const project = createProject();
+    const run = manager.prompt(project, createConversation(project), "Ask me");
+    await vi.waitFor(() => expect(manager.projectActivity()[0]?.stalled).toHaveLength(1));
+    const answer = manager.askQuestionnaire(project.id, "conversation-1", "call-1", {
+      questions: [{ id: "q", prompt: "Which?", options: [{ value: "one", label: "One" }, { value: "two", label: "Two" }] }],
+    });
+    await vi.waitFor(() => expect(manager.projectActivity()[0]?.stalled).toBeUndefined());
+
+    // Its silence counts from the answer, not from before the question.
+    const answeredAt = Date.now();
+    await manager.answerQuestionnaire(project.id, "conversation-1", "call-1", [{ questionId: "q", value: "one" }]);
+    await expect(answer).resolves.toMatchObject({ cancelled: false });
+    await vi.waitFor(() => expect(manager.projectActivity()[0]?.stalled).toHaveLength(1));
+    expect(manager.projectActivity()[0]!.stalled![0]!.since).toBeGreaterThanOrEqual(answeredAt);
+    release.resolve();
+    await run.result;
     await manager.close();
   });
 });

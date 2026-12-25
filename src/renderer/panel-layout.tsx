@@ -35,7 +35,7 @@ export interface PanelDef {
   /** A count shown on the tab. */
   badge?: number;
   /** Live agent status indicator shown in place of the tab's icon. */
-  status?: "running" | "waiting" | "unread";
+  status?: "running" | "stalled" | "waiting" | "unread";
   /** The plugin that adds it. */
   source?: string;
 }

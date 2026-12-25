@@ -13,6 +13,8 @@ interface ConversationMenuProps {
   currentConversationId?: string;
   activeConversationId?: string;
   activeConversationIds?: ReadonlySet<string>;
+  /** Running conversations that have shown no sign of work for a while, with when they last did. */
+  stalledConversations?: ReadonlyMap<string, number>;
   disabled: boolean;
   onRename: (conversationId: string, title: string) => Promise<void>;
   onSelect: (conversationId: string) => void;
@@ -35,11 +37,18 @@ function localizedTitle(conversation: ConversationSummary): ConversationSummary 
   return conversation.title === UNTITLED_CONVERSATION ? { ...conversation, title: t("conversations.untitled") } : conversation;
 }
 
+/** A listed conversation's title in the app's language; undefined for one that is archived or gone. */
+export function conversationTitle(conversations: readonly ConversationSummary[], id: string): string | undefined {
+  const conversation = conversations.find((item) => item.id === id);
+  return conversation && localizedTitle(conversation).title;
+}
+
 export function ConversationMenu({
   conversations: listed,
   currentConversationId,
   activeConversationId,
   activeConversationIds,
+  stalledConversations,
   disabled,
   onRename,
   onSelect,
@@ -128,6 +137,10 @@ export function ConversationMenu({
   }
 
   const isRunning = (id: string) => id === activeConversationId || Boolean(activeConversationIds?.has(id));
+  const stalledSince = (id: string) => {
+    const since = stalledConversations?.get(id);
+    return since === undefined ? undefined : t("conversations.stalled", { ago: editedAgo(new Date(since).toISOString()) });
+  };
   const normalizedQuery = query.trim().toLowerCase();
   const visibleConversations = conversations.filter((conversation) => !normalizedQuery || conversation.title.toLowerCase().includes(normalizedQuery));
 
@@ -219,7 +232,7 @@ export function ConversationMenu({
                   <span className="conversation-option-title">{conversation.title}</span>
                   <span className="conversation-option-meta">
                     {isRunning(conversation.id)
-                      ? t("conversations.running")
+                      ? stalledSince(conversation.id) ?? t("conversations.running")
                       : conversation.messageCount === 0
                         ? t("conversations.empty")
                         : editedAgo(conversation.updatedAt)}

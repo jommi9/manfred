@@ -120,6 +120,7 @@ import { CodingWorkspace, WorkspaceCodeView } from "./coding-workspace.js";
 import type { ComposerDraft } from "./composer.js";
 import { ChatPane } from "./chat-pane.js";
 import { useConversationAttentionLookup } from "./project-attention.js";
+import { conversationTitle } from "./conversation-menu.js";
 import { useProjectRunningConversations } from "./use-project-activity.js";
 import { FloatingChat } from "./floating-chat.js";
 import { composerDrafts } from "./composer-drafts.js";
@@ -588,7 +589,7 @@ export function ProjectShell({
     if (pluginConfirm && !pluginPanels.has(pluginConfirm.panel)) answerPluginConfirm(false);
   }, [pluginConfirm, plugins.panels]);
   const toast = useToast();
-  const runningFromStream = useProjectRunningConversations(projectId, runtime.status === "ready");
+  const { running: runningFromStream, stalled: stalledConversations } = useProjectRunningConversations(projectId, runtime.status === "ready");
   const attentionLookup = useConversationAttentionLookup(projectId);
   const initialPromptAttempted = useRef(false);
   const unsubscribeEvents = useRef<(() => void) | undefined>(undefined);
@@ -1100,7 +1101,7 @@ export function ProjectShell({
 
   const loadedConversationId = conversation?.id;
   const turnChangesDisabled = agentBusy || restoring || unfinishedRestore || publishing || state.connection !== "open";
-  const turnChanges = useMemo((): TurnChangesControls | undefined => {
+  const fileControls = useMemo((): TurnChangesControls | undefined => {
     if (loadedConversationId === undefined) return undefined;
     const change = (operation: typeof undoCheckpoint): TurnChangesControls["undo"] => async (checkpointId, conflicts, expected) => {
       setRestoring(true);
@@ -1123,6 +1124,12 @@ export function ProjectShell({
       reapply: change(reapplyCheckpoint),
     };
   }, [projectId, loadedConversationId, turnChangesDisabled]);
+  // Apart from the above, so a renamed conversation doesn't make every turn load its files again.
+  const turnChanges = useMemo(() => fileControls && {
+    ...fileControls,
+    conversationTitle: (id: string) => conversationTitle(conversations, id),
+    openConversation: (id: string) => void openChatTab(id),
+  }, [fileControls, conversations, openChatTab]);
 
   async function restartPreview(updated = project, reinstall = false) {
     if (!updated || updated.preview.status === "starting") return;
@@ -1811,6 +1818,7 @@ export function ProjectShell({
     setPreviewPicks((current) => current.filter((item) => !picks.includes(item)));
   }, []);
 
+  const firstStalled: string | undefined = [...stalledConversations.keys()][0];
   const chatTabStatus = (id: string): PanelDef["status"] => {
     const pane = state.openConversations[id];
     const turn = pane?.turns.findLast((item) => item.status === "inProgress");
@@ -1819,6 +1827,7 @@ export function ProjectShell({
       || (item.type === "userInputRequest" && item.status === "inProgress" && item.blocking !== false)
     ))) || attentionLookup(id) === "waiting";
     if (waiting) return "waiting";
+    if (stalledConversations.has(id)) return "stalled";
     if (activeConversationIds.has(id)) return "running";
     if (attentionLookup(id) === "unread") return "unread";
     return undefined;
@@ -1931,7 +1940,12 @@ export function ProjectShell({
     <ProjectFrame
       rail={workspace ? workspace.rail(railConversations) : <ProjectRail projectId={projectId} project={project} onNavigate={onNavigate} onLeave={leave} conversations={railConversations} />}
       top={workspace ? <span className="project-top-slot" ref={setWorkspaceTop} /> : <ProjectTop name={project?.name ?? ""} menu={projectMenu}>
-        {activeConversationIds.size > 1 ? (
+        {firstStalled ? (
+          <button type="button" className="project-agents-pill" onClick={() => void openChatTab(firstStalled)}>
+            <span className="dock-tab-status is-stalled" aria-hidden="true" />
+            <span>{t("projectShell.agentsStalled", { count: stalledConversations.size })}</span>
+          </button>
+        ) : activeConversationIds.size > 1 ? (
           <span className="project-agents-pill" role="status">
             <span className="dock-tab-status is-running" aria-hidden="true" />
             <span>{t("projectShell.agentsRunning", { count: activeConversationIds.size })}</span>
@@ -2021,6 +2035,7 @@ export function ProjectShell({
           runtimeReady={runtime.status === "ready"}
           conversations={conversations}
           activeConversationIds={activeConversationIds}
+          stalledConversations={stalledConversations}
           projectBusy={agentBusy}
           publishing={publishing}
           restoring={restoring}
@@ -2081,6 +2096,7 @@ export function ProjectShell({
         runtimeReady={runtime.status === "ready"}
         conversations={conversations}
         activeConversationIds={activeConversationIds}
+        stalledConversations={stalledConversations}
         projectBusy={agentBusy}
         publishing={publishing}
         restoring={restoring}

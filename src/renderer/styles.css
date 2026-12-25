@@ -7138,8 +7138,11 @@ button {
 }
 
 .turn-changes-toggle > span:first-child {
+  overflow: hidden;
   color: var(--color-text);
   font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .turn-changes-toggle > .turn-change-chevron {
@@ -9081,6 +9084,11 @@ summary.work-summary:hover {
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
   line-height: 1.45;
+}
+
+/* Above the composer instead of in it, in line with the other cards there. */
+.composer-notice.is-card {
+  margin: 0 18px 10px;
 }
 
 .composer-notice > svg {

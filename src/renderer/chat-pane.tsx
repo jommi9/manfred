@@ -57,10 +57,11 @@ import { AgentAccountMenu } from "./agent-account-menu.js";
 import { AgentTimeline } from "./agent-timeline.js";
 import { ApprovalCard } from "./approval-card.js";
 import { Composer, type ComposerDraft } from "./composer.js";
-import { ConversationMenu } from "./conversation-menu.js";
+import { editedAgo } from "./app-sidebar.js";
+import { ConversationMenu, conversationTitle } from "./conversation-menu.js";
 import { ConversationInstructionsDialog } from "./conversation-instructions-dialog.js";
 import { ErrorBoundary } from "./error-boundary.js";
-import { MessageSquarePlus, Spinner } from "./icons.js";
+import { MessageSquarePlus, Spinner, TriangleAlert } from "./icons.js";
 import { t } from "./i18n.js";
 import { useAgentModels } from "./model-selector.js";
 import { notifyPromptSent } from "./agent-notifications.js";
@@ -69,7 +70,7 @@ import { useViewedProjectResult } from "./project-attention.js";
 import { QuestionnaireCard } from "./questionnaire-card.js";
 import type { ConnectionStatus, ConversationPaneState, RendererAction } from "./state.js";
 import type { TurnChangesControls } from "./turn-changes.js";
-import { Empty, IconButton } from "./ui/index.js";
+import { Button, Empty, IconButton } from "./ui/index.js";
 
 const MAX_PROMPT_CONTEXTS = 12;
 
@@ -94,6 +95,8 @@ export interface ChatPaneProps {
   runtimeReady: boolean;
   conversations: ConversationSummary[];
   activeConversationIds: ReadonlySet<string>;
+  /** Running conversations that have shown no sign of work for a while, with when they last did. */
+  stalledConversations: ReadonlyMap<string, number>;
   /** True when ANY agent in this project is busy (gates project-wide Undo/Publish/Plugins). */
   projectBusy: boolean;
   publishing: boolean;
@@ -157,6 +160,22 @@ function TimelineSkeleton() {
   );
 }
 
+/** Says that this conversation's agent has gone quiet, and for how long, with a way to stop it. */
+function StalledNotice({ since, onStop }: { since: number; onStop: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="composer-notice is-card" role="status">
+      <TriangleAlert size="sm" aria-hidden="true" />
+      <span>{t("projectShell.stalled", { ago: editedAgo(new Date(since).toISOString(), now) })}</span>
+      <Button size="sm" variant="ghost" onClick={onStop}>{t("projectShell.stopStalled")}</Button>
+    </div>
+  );
+}
+
 function ChatStart({ type }: { type: string }) {
   const key = isAppProjectType(type) ? type : "other";
   return <div className="chat-start"><Empty fill title={t("projectShell.start.title")} description={t(`projectShell.start.${key}`)} /></div>;
@@ -176,6 +195,7 @@ export function ChatPane({
   runtimeReady,
   conversations,
   activeConversationIds,
+  stalledConversations,
   projectBusy,
   publishing,
   restoring,
@@ -448,6 +468,8 @@ export function ChatPane({
   onBranchCreatedRef.current = onBranchCreated;
   const onAddToChatRef = useRef(onAddToChat);
   onAddToChatRef.current = onAddToChat;
+  const onSelectConversationRef = useRef(onSelectConversation);
+  onSelectConversationRef.current = onSelectConversation;
 
   const revisePrompt = useCallback(async (nextPrompt: string): Promise<boolean> => {
     if (!projectId || !conversation?.id || paneBusy || pendingPrompts.length > 0 || connection !== "open") return false;
@@ -465,7 +487,7 @@ export function ChatPane({
   const loadedConversationId = conversation?.id;
   // Whole-folder Undo/Reapply waits until EVERY agent in the project is idle.
   const turnChangesDisabled = projectBusy || restoring || unfinishedRestore || publishing || connection !== "open";
-  const turnChanges = useMemo((): TurnChangesControls | undefined => {
+  const fileControls = useMemo((): TurnChangesControls | undefined => {
     if (loadedConversationId === undefined) return undefined;
     const change = (operation: typeof undoCheckpoint): TurnChangesControls["undo"] => async (checkpointId, conflicts, expected) => {
       onSetRestoring(true);
@@ -488,7 +510,14 @@ export function ChatPane({
       reapply: change(reapplyCheckpoint),
     };
   }, [projectId, loadedConversationId, turnChangesDisabled, onSetRestoring, onSetUnfinishedRestore]);
+  // Apart from the above, so a renamed conversation doesn't make every turn load its files again.
+  const turnChanges = useMemo(() => fileControls && {
+    ...fileControls,
+    conversationTitle: (id: string) => conversationTitle(conversations, id),
+    openConversation: (id: string) => onSelectConversationRef.current(id),
+  }, [fileControls, conversations]);
 
+  const stalledSince = conversation ? stalledConversations.get(conversation.id) : undefined;
   const stopAgent = async () => {
     const turnId = activeTurn?.id;
     if (!project || !conversation || !turnId || !currentConversationBusy) return;
@@ -612,6 +641,10 @@ export function ChatPane({
 
     {focused ? unfinishedRestoreBanner : null}
 
+    {stalledSince !== undefined && currentConversationBusy && agent.status !== "cancelling" ? (
+      <StalledNotice since={stalledSince} onStop={() => void stopAgent()} />
+    ) : null}
+
     {!questionnaire || questionnaire.blocking === false ? <Composer
       key={conversation?.id}
       projectId={project?.id}
@@ -685,6 +718,7 @@ export function ChatPane({
           currentConversationId={conversation?.id}
           activeConversationId={activeTurn?.conversationId}
           activeConversationIds={activeConversationIds}
+          stalledConversations={stalledConversations}
           disabled={!conversation}
           onRename={onRenameConversation}
           onSelect={onSelectConversation}
